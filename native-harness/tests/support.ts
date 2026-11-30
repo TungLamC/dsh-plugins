@@ -1,4 +1,4 @@
-/** In-memory dsh composition (installed 0.2.2-rc.1 packages) around a TurnBridge, its Route and a Fake harness. */
+/** In-memory dsh composition (installed dsh packages) around a TurnBridge, its Route and a Fake harness. */
 import { Context } from '@deepseek-ai/cordis'
 import Llm, { createUserMessage, LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import Session, { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
@@ -9,7 +9,7 @@ import Agents, { installModelSelection, type Agent } from '@deepseek-ai/dsh-agen
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import * as TodoTool from '@deepseek-ai/dsh-tool-todo'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-registry-native'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { createTurnBridge, type BridgeDeps, type TurnBridge } from '../src/host/bridge/index.ts'
 import { observationTool } from '../src/host/bridge/observation.ts'

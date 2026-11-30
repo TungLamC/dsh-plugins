@@ -215,7 +215,7 @@ test('a stored model nothing routed yet takes over from the next step', async ()
   }
 })
 
-test('a step that still carries a foreign route fails before reaching any model, and the next input is routed', async () => {
+test('a step that still carries a foreign route fails before reaching any model, and its input runs with the next one', async () => {
   const w = await world(reply)
   try {
     // A foreign pick in the same tick as the input, before the routing back can run.
@@ -229,7 +229,8 @@ test('a step that still carries a foreign route fails before reaching any model,
     w.send('again')
     await w.idle()
     assert.equal(w.defaultCalls(), 0)
-    assert.deepEqual(sent(w), ['again'])
+    // dsh 0.2.3 returns a failed turn's claimed input to the inbox, so it runs before the next one.
+    assert.deepEqual(sent(w), ['lost', 'again'])
   } finally {
     await w.close()
   }
