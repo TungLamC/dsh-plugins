@@ -51,7 +51,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Below the chip, out of the row's flow, so a failure never shifts the hero. */
+/* Below the chip, out of the row's flow, so a failure never shifts the hero; it floats
+   over the composer, so it is drawn as a popover. */
 .nh-mode-error {
   position: absolute;
   top: calc(100% + 4px);
@@ -61,7 +62,9 @@
   max-width: min(420px, 80vw);
   padding: 4px 8px;
   border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-fill-l1);
+  background: var(--dsw-alias-bg-layer-1);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
   line-height: 18px;
@@ -171,7 +174,8 @@
   line-height: 16px;
   font-weight: 400;
 }
-/* Under the chip, for a blank session dsh rebuilt on another engine under the page. */
+/* Under the chip, for a blank session dsh rebuilt on another engine under the page;
+   a popover over the composer, like the error above. */
 .nh-mode-note {
   position: absolute;
   top: calc(100% + 6px);
@@ -184,7 +188,9 @@
   max-width: min(460px, 80vw);
   padding: 6px 6px 6px 10px;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-bg-layer-1);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
