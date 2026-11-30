@@ -6,7 +6,7 @@
 
 ## 使用
 
-新建会话时在预设菜单里选 **Claude Code**、**Codex** 或 **Antigravity**。第一轮开始后不能再切换预设。Antigravity 和另外两个的不同之处集中写在下面的"Antigravity"一节。
+新建会话时在新会话页的模式按钮里选 **Claude Code**、**Codex** 或 **Antigravity**。菜单按引擎分成 dsh 自己的模式和本地 harness 两组；另一种引擎的模式标着「新会话」，选它会开一个以这个模式创建的新会话，dsh 自己的几个模式之间原地切换。第一轮开始后不能再切换。Antigravity 和另外两个的不同之处集中写在下面的"Antigravity"一节。
 
 - **模型与推理等级**：composer 右侧的模型按钮，直接显示会话实际使用的模型和推理等级，没有"默认"选项。
   - 菜单分两栏：左栏是可搜索的模型列表，右栏是当前模型支持的推理等级。点模型立即生效，菜单不关，右栏换成新模型的等级，可以接着选；点等级生效后关闭。模型没有推理等级时，点了就关。
@@ -127,9 +127,12 @@ dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#<tag>&path:/nati
       codex: { model: gpt-6-astra, effort: xhigh, mode: auto-review, fast: false }
       antigravity: { model: gemini-4-neon, effort: high, mode: auto }
     providerIcons: {}          # 模型菜单里 provider 的图标，按 provider id 写
+    agentLayer: false          # 实验：原生会话由插件自己的 Agent 驱动，见下文
 ```
 
 模型 id 用 harness 自己的名字（Claude 的别名如 `opus`、`sonnet`，Codex 的模型名，Antigravity 的模型系列如 `gemini-4-neon`、`gemini-3.8-flash`、`claude-opus-5-5`），权限模式 id 是：Claude 的 `default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`，Codex 的 `read-only`、`auto`（请求批准）、`auto-review`、`full-access`，Antigravity 的 `default`、`accept-edits`、`auto`、`plan`。Antigravity 的推理等级是 agy 的思考等级（`low`、`medium`、`high`、`xhigh`，按模型而定）。推理等级不在所选模型支持的范围内时，改用该模型自己的默认等级。`defaults.codex.fast` 只对提供 fast 档的模型起作用。
+
+`agentLayer` 打开时，原生预设的会话不再借 dsh 循环和一个隐藏的模型 provider 运行，而由插件实现的 dsh Agent 直接驱动原生 harness（设计见 [docs/design.md](docs/design.md) 3.7）。两条路径写出的会话互相兼容，开关可以随时切回来，已有会话在另一条路径上照样续接。默认关闭。
 
 `claudeEndpoints` 列出 Claude Code 可以切换的上游，比如两个 API 网关：
 
@@ -210,6 +213,7 @@ pnpm test          # 库级测试：Fake harness + 安装版 dsh agent-loop / to
   - 在 harness 会话里用 `/model` 不会换掉原生模型，插件会马上把会话改回原生路由；dsh 仍会把选中的模型存为全局默认。
   - 如果 `/model` 和发送恰好挤在同一时刻，那一步会报错"不能从 dsh 切换模型"，不会发给别的模型，这条消息需要重发。
 - dsh 0.2.2-rc.5 起，其他插件可以往 dsh 模型菜单里加会话选项（`conversation.input.model.options`）。这个子槽位只由 dsh 自己的模型按钮渲染，本插件替换了模型按钮，只重画了其中 agent-team 的开关，其他插件加的选项在普通会话里看不到。
+- 打开 `agentLayer` 时，用 dsh 自己的「新会话」按钮或快捷键，dsh 可能复用另一种引擎的空会话并切到默认模式。服务端会按新模式重建这个会话，页面上它却一直标着已删除，模式按钮下面会提示刷新，刷新后照常使用。用模式按钮换引擎不会出现这种情况。
 - 原生进程打开之后，dsh 的工作目录再变（比如工作树被删，dsh 退回项目目录），要等原生进程重新打开才跟上，一般是空闲回收后的下一条消息。
 - 工作树被删后选"在项目目录继续"，Claude 可能续接不上原会话：Claude 按项目目录保存会话，原会话记在工作树目录下。
 - dsh 的标题生成、压缩等辅助请求不会转给原生 harness。

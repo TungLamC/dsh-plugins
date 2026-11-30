@@ -1,6 +1,6 @@
 # dsh-native-harness 设计：模块与接口
 
-状态：0.1.0 已实现，含第二轮打磨（默认值配置、计划审批、插话语义、任务清单、原生会话入口）、第三轮（跟随 dsh 工作目录、提前路由、并排模型菜单、agent-team 开关、Codex 快速模式）和第四轮（Antigravity Adapter，经 `agy acp`）。本文按实现更新，用法见 [README](../README.md)。基线：dsh 0.2.2-rc.1、Claude Code 2.1.303（Agent SDK 0.3.303）、Codex 0.166.0；已适配 dsh 0.2.2-rc.5。Antigravity：agy 1.5.15，ACP v1，`@agentclientprotocol/sdk` 2.9.1。
+状态：0.1.0 已实现，含第二轮打磨（默认值配置、计划审批、插话语义、任务清单、原生会话入口）、第三轮（跟随 dsh 工作目录、提前路由、并排模型菜单、agent-team 开关、Codex 快速模式）和第四轮（Antigravity Adapter，经 `agy acp`）。本文按实现更新，用法见 [README](../README.md)。基线：dsh 0.2.2-rc.1、Claude Code 2.1.303（Agent SDK 0.3.303）、Codex 0.166.0；已适配 dsh 0.2.2-rc.5；Agent 层（3.7，配置开关，默认关闭）和模式选择器在 dsh 0.2.3-alpha.3 上开发。Antigravity：agy 1.5.15，ACP v1，`@agentclientprotocol/sdk` 2.9.1。
 
 术语沿用 codebase-design：Module、Interface、Implementation、Seam、Adapter、Depth、Leverage、Locality。Interface 指调用方必须知道的全部内容，包括不变式、顺序和错误模式，不只是类型签名。
 
@@ -91,7 +91,7 @@ host    NativeHarness    组合根：隐藏 provider、RPC
 - **任务清单**：TodoWrite 整表替换；TaskCreate 先按工具 id 占位，结果里拿到任务 id 后换键；TaskUpdate 按任务 id 修改或删除。
 - **后台任务**：`task_*` 边沿帧加 `background_tasks_changed` 水平帧（整体替换）维护列表：子代理从开始就列出，其他任务只在后台时列出，嵌在子代理里的 shell 不列，监视类（`ambient`）不列。查询声明 `perTaskStopAffordance: true`，主停止只停主轮次；`stopTask` 逐个停止。进程重启时列表清空；需要重启的设置变更（切到跳过权限检查）等后台任务结束后再重启。
 - **结果**：`success` 且 `is_error` 不为 true 才算成功。失败详情合并 `result` 和 `errors[]`。
-- **请求重试**：SDK 每次重试前发 `system/api_retry`（次数、上限、等待时长、HTTP 状态码或 null、错误类别）。Adapter 把它映射成 `retry` 事件：错误类别和状态码换成 dsh 的失败代码（连接错误 `TRANSPORT`、等响应头超时 `TIMEOUT`、`RATE_LIMIT`、`SERVER`、`AUTH`，其余 `HTTP_<状态码>`），原因写成中英两种说法。同一个请求的重试次数和开始时间记下来，`message_start` 到来就清掉；在这之前轮次失败，报错后面加一句一共重试了几次、多久、最后一次的原因。TurnBridge 把 `retry` 写成 dsh-llm-retry 的 `llm/retry` 会话事件（`policyKey` 为 `native-harness`，和 dsh 自己对同一 provider 的计数分开），等待时长到了，或下一次重试、响应先到时，补一条 `llm/retry-started`；一串重试共用一个 `retryId`，响应到来后再失败就开新的一串。turn 和 step 取这个会话最近的 `step/start`。dsh 0.2.2-rc.5 起的聊天视图把这两种事件画成重试卡片；步骤结束时还在等待的那次，dsh 显示为已取消。插件只在类型上引用 dsh-llm-retry（开发依赖），运行时不依赖它。
+- **请求重试**：SDK 每次重试前发 `system/api_retry`（次数、上限、等待时长、HTTP 状态码或 null、错误类别）。Adapter 把它映射成 `retry` 事件：错误类别和状态码换成 dsh 的失败代码（连接错误 `TRANSPORT`、等响应头超时 `TIMEOUT`、`RATE_LIMIT`、`SERVER`、`AUTH`，其余 `HTTP_<状态码>`），原因写成中英两种说法。同一个请求的重试次数和开始时间记下来，`message_start` 到来就清掉；在这之前轮次失败，报错后面加一句一共重试了几次、多久、最后一次的原因。TurnBridge 把 `retry` 写成 dsh-llm-retry 的 `llm/retry` 会话事件（`policyKey` 为 `native-harness`，和 dsh 自己对同一 provider 的计数分开），等待时长到了，或下一次重试、响应先到时，补一条 `llm/retry-started`；一个步骤只有一串重试：共用一个 `retryId`，编号从 1 连续，响应中断后同一步骤再重试也接着这一串；下一个步骤再失败开新的一串。dsh 0.2.3 读会话日志时按 turn、step、provider、`policyKey` 校验这条规则，并要求每条 `llm/retry` 前有同一 provider 的 `request/header`，不合规的会话加载失败。turn 和 step 取这个会话最近的 `step/start`。dsh 0.2.2-rc.5 起的聊天视图把这两种事件画成重试卡片；步骤结束时还在等待的那次，dsh 显示为已取消。插件只在类型上引用 dsh-llm-retry（开发依赖），运行时不依赖它。
 - **settings 覆盖上游**：Claude Code 用 settings 文件的 `env` 覆盖进程环境，插件传入的上游也会被盖掉。实测（2.1.328）生效的是 `$CLAUDE_CONFIG_DIR` 或 `~/.claude` 下的 `settings.json`，以及 cwd 下 `.claude/` 里的 `settings.json`、`settings.local.json`，不往上级目录找。插件提供了上游（端点或 `NATIVE_HARNESS_ANTHROPIC_*`）时，启动进程前读这三个文件，`env` 里有上游变量且值和传入的不同，就在启动前发一条 `notice`，只列文件和变量名。Harness 按 dsh 会话记住上次提示的内容，进程重启后情况没变就不重复。读不了或不是 JSON 的文件跳过。
 - **设置**：`setModel`、`applyFlagSettings({ effortLevel })`、`setPermissionMode` 都对运行中会话生效。切到 `bypassPermissions` 需要带启动参数重启，所以在空闲时用 resume 重启，并返回 `next-turn`。
 - **切换端点**：换端点要换进程。`apply` 提交全部设置，走和 `bypassPermissions` 相同的空闲重启：没有轮次和后台任务时马上停掉进程，返回 `applied`；否则等它们结束，返回 `next-turn`，期间新开的轮次仍在旧端点上。下一次 `send` 用 resume 在新端点上启动。启动时端点和上一个进程（同一个 Adapter 会话里的，或 `OpenRequest.lastEndpoint`）不同，就先发一条 `notice`"已切换到 X"，再发 `endpoint` 事件；第一次启动只发 `endpoint`。
@@ -217,15 +217,24 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 三个预设都用 `dsh-native-harness/preset`，它只在预设作用域注册观察工具 `native_activity`。预设另外只挂 dsh-tool-todo（`allowParallelInProgress: true`），用来显示原生的任务清单；它的工具定义进的是 dsh 请求，隐藏 provider 不转给原生。dsh 的其他工具、技能发现、计划、目标、压缩和子代理都不挂。
 
-### 3.7 Agent 层（开发中，尚未接入）
+### 3.7 Agent 层（配置开关 `agentLayer`，默认关）
 
-原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`src/host/agent/` 是新的一层，只接 Fake harness 测过，组合根还没用它，线上仍走 3.1、3.2 的隐藏 provider。
+原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；默认关闭，仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.2.3-alpha.3。
 
-- **Transcript**（`transcript.ts`）：唯一写 dsh 会话事件和 `agent/assistant-stream` 实时帧的模块，dsh 的事件词汇只出现在这里。一轮写成 `turn/start`、开场输入的认领、`step/start`、`user/message`，之后每次原生主循环调用一个 dsh 步骤：`assistant/message`（`stream` 由 `AssistantStreamAccumulator`、`BlockAssembler` 生成，带这次调用的用量）、原生工具的 `tool/call`（`native_activity`，结果的 `meta` 是 Activity 结局，旧会话和新会话的卡片同一种）、`tool/result`、`step/end`，最后 `turn/end`。
+- **NativeAwareLoop**（`src/host/loop.ts`，入口 `dsh-native-harness/loop`）：继承 dsh 的 `AgentLoop`，覆盖 `createAgent`、`resume`，仍以 `agentLoop` 提供服务，工厂槽和 `inbox`、`modelSelection` 两个投影由父类注册。profile patch 停用 `agent-loop`，插入 `native-agent-loop`；没有驱动接入（开关关闭）时它就是 dsh 的循环。
+  - 预设是原生的走原生一支，照循环的工厂生命周期写：准备 Session、持久化写句柄和 seed、`sessions.enter`/`announce`、恢复中断时认领的输入、`setup` 与 `commit()`、`agents.enter`/`announce`、失败回滚、按序销毁；恢复时给崩溃留下的未闭合轮次补 `interrupted` 收尾。只用公开导出，唯一用到的弃用接口是存 seed 时的 `session.snapshotEvents()`，和循环自己一样。
+  - `resume` 只有会话 id：先开只读句柄，读到第一条 `turn/start` 为止，取最后一条 `agent-preset/selected`（没有就用会话头）判断走哪一支。
+  - 分叉：dsh 0.2.3 的普通分叉不在会话头写 `parentSession`。工厂拿到 `parentSource` 时把父会话记进插件存储的 `forkedFrom`，SessionRuntime 打开原生会话时据此分叉。
+  - 一个 Agent 建好后种类不变。空白会话被就地换到另一种引擎的预设（只有 dsh 自己的「新会话」会这样做，见 4 的 ModeSeat）时，工厂监听 `agent-preset/selected`，销毁句柄，调 `sessionController.resolveAgent(id)` 按新预设恢复，待处理的输入跟过去。页面上被销毁的会话实例一直标着已删除，只能刷新。
+- **组合根**：开关打开时把驱动（`harnessOf`、NativeAgent 的依赖、当前模型、分叉）接到 loop 上。Route 不再管 NativeAgent；dsh 循环的 Agent 建好时如果停在隐藏 provider（旧路径写过的会话），恢复原来的模型选择。模型选择 RPC 成功后通知 NativeAgent 写 `model/selection`；审批和提问面板等 NativeAgent 把之前的事件写完再弹，卡片顺序和旧路径一致。
+
+- **Transcript**（`src/host/agent/transcript.ts`）：唯一写 dsh 会话事件和 `agent/assistant-stream` 实时帧的模块，dsh 的事件词汇只出现在这里。一轮写成 `turn/start`、开场输入的认领、`step/start`、`user/message`，之后每次原生主循环调用一个 dsh 步骤：`assistant/message`（`stream` 由 `AssistantStreamAccumulator`、`BlockAssembler` 生成，带这次调用的用量）、原生工具的 `tool/call`（`native_activity`，结果的 `meta` 是 Activity 结局，旧会话和新会话的卡片同一种）、`tool/result`、`step/end`，最后 `turn/end`。
   - 开场步骤承接这一轮的第一次调用；调用没到 `call-end` 就开始下一次时，前一次记为同一步骤里失败的 `assistant/attempt`。
   - 步骤里每个工具调用在 `step/end` 之前都有结果。下一次调用开始或轮次结束时还开着的原生工具记为 `unknown`（停止时 `interrupted`），之后到的结局丢弃。
   - 任务清单是一次 dsh `todo_write` 调用，经 `ctx.tools.execute` 由 dsh-tool-todo 执行，它自己写 `tool/call`、`tool/result`、`todo/write`。
   - `request/context` 在学到上下文窗口时写；重试卡片照 3.1 的 `llm/retry`、`llm/retry-started`，位置是 Transcript 自己的步骤。
+  - 调用和重试之前，provider 或模型变了就写 `request/header`（隐藏 provider 加原生模型），dsh 0.2.3 读日志时要求重试对得上它。
+  - 会话的 surface 还空着时，第一个 `step/start` 之后先写一条空的 `system/message`，和 dsh 循环第一次组装时一样占住系统头。之后的 `system/message` 都要有这个头，所以开关切回旧路径时 dsh 循环能接着写这个会话。
 - **NativeInbox**（`inbox.ts`）：内存里两个队列，每次变更写一条 `agent/inbox/spliced`，格式和 dsh 循环一致，所以循环注册的 `inbox` 投影和对话界面照常折叠。没有结局的删除是认领，`canceled` 是丢弃；认领写在被认领消息的 `user/message` 之前。
 - **NativeAgent**（`index.ts`）：实现 `@deepseek-ai/dsh-agent` 的 `Agent`。一个泵按顺序读 `NativeSession.events` 交给 Transcript，写入串行执行。
   - dsh 输入开的轮次：`turn/start`、认领（next-step 里没转发过的加 next-turn 队首）、`agent/pre-step`、`step/start`、`user/message`，然后发给原生（原生轮次在跑时用 `steer`）。只有提示类消息时不碰原生，直接收尾。
@@ -238,6 +247,9 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ## 4. Client
 
+- **ModeSeat**（`ModeSeat.tsx`、`modes.ts`、`mode.css`）：用 priority −10 替换新会话页的预设选择器（single slot `conversation.hero.agentPreset`）。按钮显示运行这个模式的引擎：dsh 自己的模式用 dsh 标志，原生模式用品牌图标。菜单分「DeepSeek Harness」和「本地 harness」两组，每项是图标块、名称和说明；内置预设的名称和说明用 dsh 自己的文案，PTC、Minimal 跟着开发者工具开关显示。上下键移动，Enter 选择，Esc 关闭。
+  - 同一种引擎的模式（dsh 的几个模式之间）调 `agentPresets.select` 原地切。另一种引擎的模式标「新会话」，选它调 `uiWorkspace.startSession(undefined, { agentPreset })`，开出的会话一创建就是那个模式（dsh 前端只复用同预设的空会话）。还没有会话时先暂存，会话出现后再应用。
+  - dsh 自己的「新会话」按钮和快捷键会复用另一种引擎的空会话再切到默认预设，工厂只能销毁重建（3.7）。按钮下面这时浮出提示和刷新按钮，刷新后会话可用。
 - **ModelSeat / PermissionSeat**：用 priority −10 替换 single slot。
   - harness 会话读写插件 RPC，显示生效设置，没有"默认"行或"默认"推理等级。
   - 模型菜单（`ModelMenu`）是一个两栏面板：左栏是搜索框和按 provider 分组的模型，每行前面是 provider 图标；右栏是当前模型的推理等级。点模型立即生效、菜单不关（模型没有等级时关闭），点等级生效并关闭。上下键在栏内移动，左右键切换栏，搜索只过滤左栏。窄窗口时等级栏换到模型下方。可选的 `footer` 放在两栏下面，拿到 `dismiss` 以便先关菜单再开别的浮层。
@@ -261,19 +273,20 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 - `tests/bridge.test.ts`、`tests/review.test.ts`、`tests/steer.test.ts`：Fake harness 加安装版 agent-loop / token-meter / tool-todo / native 工具注册表的内存组合，会话从全局默认模型起步、由 Route 选回隐藏 provider，只通过 Interface 断言。覆盖排序、每步用量、notice 步骤、插话、取消、续跑、连续无工具调用、停止后发送、停止后原生执行插话、准备期间取消、token 唯一、分叉校验、模式同步、任务清单。
 - `tests/route.test.ts`：创建即路由且不带推理等级、空白会话切入原生预设立即路由、切出恢复原选择、再切入、换到另一个 harness 预设不带走模型、切出后发消息走普通模型、内存没有原选择时退回创建时的模型、`/model`（含轮次中途）被改回、活会话与冷会话换模型、存储模型从下一步生效、兜底失败不发给别的模型。测试组合的 `harnessOf` 跟随可切换的预设。
-- `tests/runtime.test.ts`：原生会话在 `cwd` 依赖给出的目录打开（而不是会话头的项目目录），存储记下最近一次打开的目录。
+- `tests/runtime.test.ts`：原生会话在 `cwd` 依赖给出的目录打开（而不是会话头的项目目录），存储记下最近一次打开的目录；会话头没有父会话（dsh 0.2.3 的分叉）时按工厂记下的 `forkedFrom` 分叉。
 - `tests/endpoints.test.ts`：端点配置的默认值与校验（id 格式、重复 id、默认端点不存在）、生效端点的回退顺序、端点环境替换宿主的上游变量，`$NAME` 只在凭据存储、只在环境变量、两处都有（存储优先）、两处都没有（报错指出变量）时各自的结果（解析函数用替身）；用记录启动环境的假 `claude` 验证：解析期间的两条消息只启动一个进程，用的是存储里的值，期间切换端点就在新端点上启动，缺变量或会话已关闭时不启动进程；没配端点时：三个 `NATIVE_HARNESS_ANTHROPIC_*` 都没有就保留宿主的 `ANTHROPIC_*`，有 URL 和 token 时替换宿主的上游（宿主的 key 不留），只有 key 时只写 key，只有 URL 时报错指出缺的变量，有端点时不读这三个变量；假 `claude` 验证每个进程按启动时存储里的值启动，只有 URL 时不启动进程，目录进程也用这三个变量；切换提示显示在对话里且端点写进存储。
 - 真实 CLI 烟测（端点）：在网关 A 上跑一轮（宿主的 `ANTHROPIC_*` 已清掉），空闲时切到网关 B 返回 `applied` 并释放进程，下一条消息在网关 B 上启动，先出"已切换到网关 B"再出 `endpoint` 事件，请求到达 网关 B（当时额度用完，返回 429）。
 - `tests/terminal.test.ts`：终端会话列表排除 dsh 自己的会话、标题回退顺序、上限 30、开着的标记；按 id 查找；进程登记只认进程还在的条目，坏文件和非 json 文件跳过；`startOptions` 的四种组合；直接续接与副本的 origin 和提示、副本报出 id 后改为 resume、第一次 committed 清掉接管；换一个、取消、已有自己会话时拒绝、会话已打开时拒绝。
 - 真实 CLI 烟测（接管）：一个会话里记一个词，再用构建后的 Adapter 以 `copy` 和 `resume` 各问一次，都答对；副本的 id 是 dsh 会话的 UUID，原会话文件不变；直接续接时原会话文件变长。在别的目录按 id resume 也能续上，内容追加在原目录的文件里。一个常用目录的真实终端会话列出 30 个、约 0.7 秒，正开着的 3 个都标为开着；按真实存储排除后，带 `native-harness` 标签的 dsh 会话不再出现。Claude CLI 在 SDK 模式下不接受 `cli` 标签（改记 `sdk-cli` / `sdk-ts`），没法用 SDK 造一个"终端会话"，所以列表本身只用真实终端会话验证过。浏览器里的界面还没验收。
 - `tests/antigravity.test.ts`：用 ACP SDK 的 `agent()` app 搭脚本化的假 agy，经进程内连接驱动 Adapter，只通过 Harness Interface 断言。覆盖目录（模型系列与各自等级、模式、命令、用完关闭、缓存）、轮次结束时仍在跑的工具进后台任务列表并在结束时移出（中断和进程丢失不留）、新会话显式设置与 ref、等级不支持时的处理、resume 与 load（回放不进事件流）、fork 降级与 copy 报错、文本图片和命令输入、调用边界与工具配对（含轮次结束时仍开着的工具）、只在单次调用的轮次带用量、审批选项映射与先出工具卡片、提问识别与取消、`apply` 的 applied / rejected、模式同步、中断撤回审批后能继续、运行中发送排队、原生轮次的开始与结束、原生轮次让位给新输入、进程丢失后重连续接、上下文窗口、未登录提示、关闭。
 - 真实 CLI 烟测（Antigravity，agy 1.5.15，个人账号，临时工作区）：用构建前的 Adapter 直接连 `agy acp`：目录约 20 秒，11 个模型系列各带等级、4 个模式、13 条命令；默认模式下运行 shell 命令先弹审批，允许后执行并拿到输出，调用边界正确；运行 `sleep 40` 时中断，轮次以 interrupted 结束，同一进程接着答下一轮，那一轮带用量；能拿到上下文窗口。后台任务另测了一次：常驻 `http.server` 在轮次结束后进 `tasks()`；从外部杀掉后 agy 报告结束，列表清空；另一轮被中断时 agy 结束了它（端口关闭）并报告，列表清空。浏览器里的界面还没验收。
-- `tests/agent.test.ts`（组合在 `tests/agent-support.ts`）：NativeAgent 接 Fake harness 和安装版 dsh 的真实 Session（挂上 dsh 循环只为它注册的 `inbox`、`modelSelection` 投影），对会话事件序列断言。覆盖一轮多步骤和每步用量、检查点、实时帧、inbox 与循环投影一致、只有提示的输入不碰原生、插话立即转发并在下一次调用时显示、停止时中断并丢弃迟到输出、调用中途停止保留已输出部分、原生自发的轮次、模式同步、任务清单走 dsh 的 todo 工具、pre-step 附加的会话引用随消息转发、pre-step 拒绝、initiator 和 turn-stopping 的顺序、停止后原生续跑的插话只显示一次、准备期间停止、停止后发送、`keepInbox` 停止后排队消息不自动跑、准备中的插话在停止时撤回、dsh 落后原生几轮时工具结果不丢、跨调用仍开着的工具记 `unknown`、原生失败、打不开原生、原生会话中途结束后重开、`/model`、空闲回收和后台任务推迟回收、原生轮次晚于停止才开始、pre-step 失败不反复重试、轮次之间的提示，以及 `retry.test.ts` 的五个重试场景。
-- `tests/retry.test.ts`：`api_retry` 到失败代码和原因的映射（连接错误、529、429、5xx、其他状态码、等响应头超时）和失败时追加的重试说明；经 TurnBridge 和真实 dsh 会话：几次重试后有响应，是同一 `retryId` 的 `llm/retry` 加各自的 `llm/retry-started`，turn 和 step 与 `step/start` 一致，正文里没有重试文字；停止时还在等待的重试不补 `llm/retry-started`，步骤结束后计时器也不补；下一次重试先于计时器到来时先补上一次的 `started`；同一步里响应中断后再重试、以及后面的步骤再失败，都开新的一串；Claude Adapter 直接喂 SDK 帧：重试中失败的轮次报错带重试说明，`message_start` 之后的失败不带。
+- `tests/agent.test.ts`（组合在 `tests/agent-support.ts`）：NativeAgent 接 Fake harness 和安装版 dsh 的真实 Session（挂上 dsh 循环只为它注册的 `inbox`、`modelSelection` 投影），对会话事件序列断言。覆盖一轮多步骤和每步用量、检查点、实时帧、inbox 与循环投影一致、只有提示的输入不碰原生、插话立即转发并在下一次调用时显示、停止时中断并丢弃迟到输出、调用中途停止保留已输出部分、原生自发的轮次、模式同步、任务清单走 dsh 的 todo 工具、pre-step 附加的会话引用随消息转发、pre-step 拒绝、initiator 和 turn-stopping 的顺序、停止后原生续跑的插话只显示一次、准备期间停止、停止后发送、`keepInbox` 停止后排队消息不自动跑、准备中的插话在停止时撤回、dsh 落后原生几轮时工具结果不丢、跨调用仍开着的工具记 `unknown`、原生失败、打不开原生、原生会话中途结束后重开、`/model`、空闲回收和后台任务推迟回收、原生轮次晚于停止才开始、pre-step 失败不反复重试、轮次之间的提示、第一步占住系统头（之后由 dsh 循环接着写系统指令也能读回），以及 `retry.test.ts` 的五个重试场景。每个测试结束时用 dsh 的 `assertReleasedV4Relationships` 检查写出的日志，和持久化层每次加载时做的检查相同。
+- `tests/retry.test.ts`：`api_retry` 到失败代码和原因的映射（连接错误、529、429、5xx、其他状态码、等响应头超时）和失败时追加的重试说明；经 TurnBridge 和真实 dsh 会话：几次重试后有响应，是同一 `retryId` 的 `llm/retry` 加各自的 `llm/retry-started`，turn 和 step 与 `step/start` 一致，正文里没有重试文字；停止时还在等待的重试不补 `llm/retry-started`，步骤结束后计时器也不补；下一次重试先于计时器到来时先补上一次的 `started`；同一步里响应中断后再重试接着这一步的那一串，后面的步骤再失败开新的一串；Claude Adapter 直接喂 SDK 帧：重试中失败的轮次报错带重试说明，`message_start` 之后的失败不带。
 - `tests/overrides.test.ts`：三个 settings 文件的路径（含 `CLAUDE_CONFIG_DIR`）；只报值和传入不同、非空的上游变量，按文件顺序；缺失、损坏、没有 `env`、`env` 不是对象的文件跳过；提示只有文件和变量名，家目录写成 `~`；用等待 stdin 的假 `claude`：插件提供上游时提示一次，同一 dsh 会话再启动进程不重复，别的会话照样提示，插件没提供上游时不提示（测试把 `CLAUDE_CONFIG_DIR` 指到临时目录，不读开发者自己的 `~/.claude`）。
 - 真实 CLI 烟测（请求重试、settings 覆盖）：Claude Code 2.1.328，`CLAUDE_CODE_MAX_RETRIES=3`，`NATIVE_HARNESS_*` 指向一个上游，会话目录的 `.claude/settings.local.json` 把 `ANTHROPIC_BASE_URL` 盖成拒绝连接的地址。经 TurnBridge 和 dsh 会话跑一轮：回复开头是覆盖提示；3 条同一 `retryId` 的 `llm/retry`（`TRANSPORT`，等待 0.5、1.1、2.3 秒）各跟一条 `llm/retry-started`；最后的报错是 ECONNREFUSED 加"重试了 3 次，历时 4 秒"。
 - `tests/settings.test.ts`、`tests/interactions.test.ts`、`tests/todos.test.ts`、`tests/catalog.test.ts`：生效设置与配置默认（含 `fast`）、设置变更的合并、Codex 目录的 fast 档与每轮的 `serviceTier`、Claude 目录、关闭卡片、计划审阅、Codex 审批选项、任务清单映射、提前学到的上下文窗口。
 - 真实 CLI 烟测（临时工作区）：两个 harness 各跑过读文件、审批写文件 + 关闭进程后 resume、运行中取消再发送、插话后停止（Codex 重发被丢弃的插话，Claude 由 CLI 自己续跑）；Claude 开启任务工具后的任务清单；`claude --resume`、`codex resume` 在 TUI 里打开 dsh 的会话。
+- 临时 `DSH_HOME` 的浏览器验收（Agent 层，`agentLayer` 打开，dsh 0.2.3-alpha.3，TungLamC/dotfiles#76）：Claude Code 跑过新会话、一轮多步骤、终端和 diff 卡片、工作区变更卡片、原生自发的轮次、审批允许与拒绝、提问卡片、计划审阅、插话、排队、停止后再发、带图消息、分叉继承上下文、重启后恢复；Codex 跑过一步两个工具、审批、拒绝、插话、停止后再发。旧路径写的会话在新路径上继续，轮次编号连贯；新路径写的会话切回旧路径继续再切回来，上下文都在，每次都用 `assertReleasedV4Relationships` 校验落盘的日志。模式选择器：同引擎原地切，跨引擎开新会话后马上发消息，dsh「新会话」复用另一种引擎的空会话时出现刷新提示，刷新后可以对话。
 - 临时 `DSH_HOME` 的浏览器验收：预设、composer 两个按钮（默认值、无"默认"项、权限名称）、`/` 分组、工具卡片、用量控件、第一轮即有上下文环、原生会话按钮与面板、计划待审卡片与获批后的模式同步、普通会话不受影响。
 
 ## 6. 待办
