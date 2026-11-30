@@ -217,6 +217,25 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 三个预设都用 `dsh-native-harness/preset`，它只在预设作用域注册观察工具 `native_activity`。预设另外只挂 dsh-tool-todo（`allowParallelInProgress: true`），用来显示原生的任务清单；它的工具定义进的是 dsh 请求，隐藏 provider 不转给原生。dsh 的其他工具、技能发现、计划、目标、压缩和子代理都不挂。
 
+### 3.7 Agent 层（开发中，尚未接入）
+
+原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`src/host/agent/` 是新的一层，只接 Fake harness 测过，组合根还没用它，线上仍走 3.1、3.2 的隐藏 provider。
+
+- **Transcript**（`transcript.ts`）：唯一写 dsh 会话事件和 `agent/assistant-stream` 实时帧的模块，dsh 的事件词汇只出现在这里。一轮写成 `turn/start`、开场输入的认领、`step/start`、`user/message`，之后每次原生主循环调用一个 dsh 步骤：`assistant/message`（`stream` 由 `AssistantStreamAccumulator`、`BlockAssembler` 生成，带这次调用的用量）、原生工具的 `tool/call`（`native_activity`，结果的 `meta` 是 Activity 结局，旧会话和新会话的卡片同一种）、`tool/result`、`step/end`，最后 `turn/end`。
+  - 开场步骤承接这一轮的第一次调用；调用没到 `call-end` 就开始下一次时，前一次记为同一步骤里失败的 `assistant/attempt`。
+  - 步骤里每个工具调用在 `step/end` 之前都有结果。下一次调用开始或轮次结束时还开着的原生工具记为 `unknown`（停止时 `interrupted`），之后到的结局丢弃。
+  - 任务清单是一次 dsh `todo_write` 调用，经 `ctx.tools.execute` 由 dsh-tool-todo 执行，它自己写 `tool/call`、`tool/result`、`todo/write`。
+  - `request/context` 在学到上下文窗口时写；重试卡片照 3.1 的 `llm/retry`、`llm/retry-started`，位置是 Transcript 自己的步骤。
+- **NativeInbox**（`inbox.ts`）：内存里两个队列，每次变更写一条 `agent/inbox/spliced`，格式和 dsh 循环一致，所以循环注册的 `inbox` 投影和对话界面照常折叠。没有结局的删除是认领，`canceled` 是丢弃；认领写在被认领消息的 `user/message` 之前。
+- **NativeAgent**（`index.ts`）：实现 `@deepseek-ai/dsh-agent` 的 `Agent`。一个泵按顺序读 `NativeSession.events` 交给 Transcript，写入串行执行。
+  - dsh 输入开的轮次：`turn/start`、认领（next-step 里没转发过的加 next-turn 队首）、`agent/pre-step`、`step/start`、`user/message`，然后发给原生（原生轮次在跑时用 `steer`）。只有提示类消息时不碰原生，直接收尾。
+  - 原生自己开始的轮次（后台任务结束、停止后续跑的插话）直接写 `turn/start`，认领 `turn-start.inputIds` 里还在 inbox 的消息，没有就不写用户消息，也没有触发卡片。
+  - 插话：`steer()` 马上 `send(…, 'steer')`，消息留在 next-step；原生下一次调用开始时认领并写 `user/message`。回执是 `queued` / `turn` 的留到原生开始那一轮时认领。一条 dsh 消息至多送到原生一次。
+  - 停止：`cancel()` 中断原生并立即收尾 dsh 轮次（已输出的部分写成 `interrupted: true` 的 `assistant/message`，开着的工具记 `interrupted`，`turn/end` 为 `aborted`）。被停的原生轮次剩下的输出丢弃，新输入等它结束再发；输入已送达而原生轮次还没开始时，等它开始再中断一次，不挡新输入。`keepInbox` 的停止让排队的消息留着，停止之后的唤醒输入才会继续跑。
+  - 原生轮次的结局：`completed` 先分发 `agent/turn-stopping` 再收尾，带切点时把切点和最后一条 `assistant/message` 的 seq 交给 SessionRuntime 记检查点；`failed` 是 `turn/end` 的 `error`；原生自己中断是 `aborted`（`hook`）。
+  - `model.current()` 是 `{ provider: <隐藏 provider>, model: 原生模型 }`；`model.select()` 写 `model/selection` 并交给宿主去 `apply`，别的 provider 的选择忽略。
+  - 前台工作包在 `ctx.agents.withInitiator()` 里；`runMaintenance`、`whenIdle` 照循环的语义。空闲回收与 TurnBridge 相同；原生会话自己结束时让 SessionRuntime 丢掉它，下一条消息重新打开。
+
 ## 4. Client
 
 - **ModelSeat / PermissionSeat**：用 priority −10 替换 single slot。
@@ -249,6 +268,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - 真实 CLI 烟测（接管）：一个会话里记一个词，再用构建后的 Adapter 以 `copy` 和 `resume` 各问一次，都答对；副本的 id 是 dsh 会话的 UUID，原会话文件不变；直接续接时原会话文件变长。在别的目录按 id resume 也能续上，内容追加在原目录的文件里。一个常用目录的真实终端会话列出 30 个、约 0.7 秒，正开着的 3 个都标为开着；按真实存储排除后，带 `native-harness` 标签的 dsh 会话不再出现。Claude CLI 在 SDK 模式下不接受 `cli` 标签（改记 `sdk-cli` / `sdk-ts`），没法用 SDK 造一个"终端会话"，所以列表本身只用真实终端会话验证过。浏览器里的界面还没验收。
 - `tests/antigravity.test.ts`：用 ACP SDK 的 `agent()` app 搭脚本化的假 agy，经进程内连接驱动 Adapter，只通过 Harness Interface 断言。覆盖目录（模型系列与各自等级、模式、命令、用完关闭、缓存）、轮次结束时仍在跑的工具进后台任务列表并在结束时移出（中断和进程丢失不留）、新会话显式设置与 ref、等级不支持时的处理、resume 与 load（回放不进事件流）、fork 降级与 copy 报错、文本图片和命令输入、调用边界与工具配对（含轮次结束时仍开着的工具）、只在单次调用的轮次带用量、审批选项映射与先出工具卡片、提问识别与取消、`apply` 的 applied / rejected、模式同步、中断撤回审批后能继续、运行中发送排队、原生轮次的开始与结束、原生轮次让位给新输入、进程丢失后重连续接、上下文窗口、未登录提示、关闭。
 - 真实 CLI 烟测（Antigravity，agy 1.5.15，个人账号，临时工作区）：用构建前的 Adapter 直接连 `agy acp`：目录约 20 秒，11 个模型系列各带等级、4 个模式、13 条命令；默认模式下运行 shell 命令先弹审批，允许后执行并拿到输出，调用边界正确；运行 `sleep 40` 时中断，轮次以 interrupted 结束，同一进程接着答下一轮，那一轮带用量；能拿到上下文窗口。后台任务另测了一次：常驻 `http.server` 在轮次结束后进 `tasks()`；从外部杀掉后 agy 报告结束，列表清空；另一轮被中断时 agy 结束了它（端口关闭）并报告，列表清空。浏览器里的界面还没验收。
+- `tests/agent.test.ts`（组合在 `tests/agent-support.ts`）：NativeAgent 接 Fake harness 和安装版 dsh 的真实 Session（挂上 dsh 循环只为它注册的 `inbox`、`modelSelection` 投影），对会话事件序列断言。覆盖一轮多步骤和每步用量、检查点、实时帧、inbox 与循环投影一致、只有提示的输入不碰原生、插话立即转发并在下一次调用时显示、停止时中断并丢弃迟到输出、调用中途停止保留已输出部分、原生自发的轮次、模式同步、任务清单走 dsh 的 todo 工具、pre-step 附加的会话引用随消息转发、pre-step 拒绝、initiator 和 turn-stopping 的顺序、停止后原生续跑的插话只显示一次、准备期间停止、停止后发送、`keepInbox` 停止后排队消息不自动跑、准备中的插话在停止时撤回、dsh 落后原生几轮时工具结果不丢、跨调用仍开着的工具记 `unknown`、原生失败、打不开原生、原生会话中途结束后重开、`/model`、空闲回收和后台任务推迟回收、原生轮次晚于停止才开始、pre-step 失败不反复重试、轮次之间的提示，以及 `retry.test.ts` 的五个重试场景。
 - `tests/retry.test.ts`：`api_retry` 到失败代码和原因的映射（连接错误、529、429、5xx、其他状态码、等响应头超时）和失败时追加的重试说明；经 TurnBridge 和真实 dsh 会话：几次重试后有响应，是同一 `retryId` 的 `llm/retry` 加各自的 `llm/retry-started`，turn 和 step 与 `step/start` 一致，正文里没有重试文字；停止时还在等待的重试不补 `llm/retry-started`，步骤结束后计时器也不补；下一次重试先于计时器到来时先补上一次的 `started`；同一步里响应中断后再重试、以及后面的步骤再失败，都开新的一串；Claude Adapter 直接喂 SDK 帧：重试中失败的轮次报错带重试说明，`message_start` 之后的失败不带。
 - `tests/overrides.test.ts`：三个 settings 文件的路径（含 `CLAUDE_CONFIG_DIR`）；只报值和传入不同、非空的上游变量，按文件顺序；缺失、损坏、没有 `env`、`env` 不是对象的文件跳过；提示只有文件和变量名，家目录写成 `~`；用等待 stdin 的假 `claude`：插件提供上游时提示一次，同一 dsh 会话再启动进程不重复，别的会话照样提示，插件没提供上游时不提示（测试把 `CLAUDE_CONFIG_DIR` 指到临时目录，不读开发者自己的 `~/.claude`）。
 - 真实 CLI 烟测（请求重试、settings 覆盖）：Claude Code 2.1.328，`CLAUDE_CODE_MAX_RETRIES=3`，`NATIVE_HARNESS_*` 指向一个上游，会话目录的 `.claude/settings.local.json` 把 `ANTHROPIC_BASE_URL` 盖成拒绝连接的地址。经 TurnBridge 和 dsh 会话跑一轮：回复开头是覆盖提示；3 条同一 `retryId` 的 `llm/retry`（`TRANSPORT`，等待 0.5、1.1、2.3 秒）各跟一条 `llm/retry-started`；最后的报错是 ECONNREFUSED 加"重试了 3 次，历时 4 秒"。

@@ -21,12 +21,12 @@ export interface StepPosition {
 export class RetryCard {
   private chain?: RetryId
   private waiting?: StepPosition & { retry: number; timer: ReturnType<typeof setTimeout> }
-  private readonly agent: Agent
+  private readonly agent: Pick<Agent, 'session'>
   private readonly provider: string
   private readonly position: () => StepPosition | undefined
   private readonly log: (message: string) => void
 
-  constructor(agent: Agent, provider: string, position: () => StepPosition | undefined, log: (message: string) => void) {
+  constructor(agent: Pick<Agent, 'session'>, provider: string, position: () => StepPosition | undefined, log: (message: string) => void) {
     this.agent = agent
     this.provider = provider
     this.position = position

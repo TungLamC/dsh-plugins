@@ -59,6 +59,13 @@ export const CONTENT_LIMIT = 2 * 1024
 export function clip(value: string, limit: number): string {
   return value.length <= limit ? value : `${value.slice(0, limit)}\n… (${value.length - limit} more characters)`
 }
+/** The text a native tool call's dsh result holds: status, error and bounded output. */
+export function outcomeText(outcome: ActivityOutcome): string {
+  const lines = [`[${outcome.status}${outcome.exitCode !== undefined ? `, exit ${outcome.exitCode}` : ''}]`]
+  if (outcome.error) lines.push(outcome.error)
+  if (outcome.output) lines.push(outcome.output)
+  return clip(lines.join('\n'), CONTENT_LIMIT)
+}
 export function boundOutput(value: string | undefined): string | undefined {
   return value === undefined ? undefined : clip(value, OUTPUT_LIMIT)
 }

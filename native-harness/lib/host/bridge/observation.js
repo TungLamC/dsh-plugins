@@ -1,17 +1,9 @@
 /** The dsh tool that displays one native tool call. It waits for the native outcome and executes nothing. */
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { ACTIVITY_TOOL, clip, CONTENT_LIMIT } from "../../shared/activity.js";
+import { ACTIVITY_TOOL, outcomeText } from "../../shared/activity.js";
 import { HARNESS_NAMES, object, text } from "../../shared/types.js";
 /** A known harness id; anything else is read as Claude Code, as before there were more. */
 const harnessOf = (value) => typeof value === 'string' && Object.hasOwn(HARNESS_NAMES, value) ? value : 'claude-code';
-function summary(outcome) {
-    const lines = [`[${outcome.status}${outcome.exitCode !== undefined ? `, exit ${outcome.exitCode}` : ''}]`];
-    if (outcome.error)
-        lines.push(outcome.error);
-    if (outcome.output)
-        lines.push(outcome.output);
-    return clip(lines.join('\n'), CONTENT_LIMIT);
-}
 export function observationTool(bridge) {
     return defineTool({
         name: ACTIVITY_TOOL,
@@ -23,7 +15,7 @@ export function observationTool(bridge) {
         },
         output: {
             schema: { type: 'json' },
-            render: (_args, value) => [{ type: 'text', text: summary(value) }],
+            render: (_args, value) => [{ type: 'text', text: outcomeText(value) }],
             presentationMeta: (_args, value) => value,
         },
         isConcurrencySafe: () => true,
