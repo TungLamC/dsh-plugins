@@ -54,3 +54,25 @@ test('the remembered directory follows the latest open', async () => {
   await runtime.session(agentIn('/project'), 'codex', new AbortController().signal)
   assert.equal(store.records.get('session-x')?.cwd, '/project')
 })
+
+test('a fork whose header names no parent (dsh 0.2.3) forks from the parent the factory recorded', async () => {
+  const { FakeHarness } = await import('../src/host/harness/fake.ts')
+  const { memoryStore, emptyRecord } = await import('../src/host/store.ts')
+  const store = memoryStore()
+  const fake = new FakeHarness('codex', { models: [], modes: [], commands: [] })
+  const ref = { harness: 'codex' as const, id: 'thread-parent' }
+  await store.update('session-parent', () => ({ ...emptyRecord('codex'), checkpoints: [{ seq: 10, cut: { ref, at: 'turn-1' } }] }))
+  const events = ['assistant/message', 'step/end', 'turn/end'].map((type, index) => ({ seq: 10 + index, type }))
+  const runtime = new SessionRuntime({
+    harness: () => fake,
+    store,
+    settings: (_harness, _cwd, stored) => stored,
+    ports: () => ({ interactions: { approve: async () => ({ kind: 'allow' }), ask: async () => ({ answers: [] }), reviewPlan: async () => 'approve' as const }, signal: new AbortController().signal, log: () => {} }),
+    readEvents: async (_id, from, to) => events.filter((event) => event.seq >= from && event.seq < to) as never,
+    cwd: async () => '/tmp',
+  })
+  const child = { id: 'session-child', session: { header: { isSeeded: true, cwd: '/tmp' }, inheritedEventCount: 13 } } as unknown as Agent
+  await runtime.forked('session-child', 'codex', 'session-parent')
+  const opened = await runtime.session(child, 'codex', new AbortController().signal)
+  assert.deepEqual((opened.native as unknown as { request: { origin: unknown } }).request.origin, { kind: 'fork', cut: { ref, at: 'turn-1' } })
+})

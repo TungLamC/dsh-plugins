@@ -6,7 +6,8 @@
 import { randomUUID } from 'node:crypto'
 import { Context } from '@deepseek-ai/cordis'
 import Llm, { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
-import Session, { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import Session, { KNOWN_SESSION_EVENT_TYPES, SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { assertReleasedV4Relationships } from '@deepseek-ai/dsh-session-format-v3-to-v4'
 import Projection from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
@@ -84,7 +85,10 @@ export async function agentWorld(
     },
     selectModel: (agent, selection) => {
       selected.push(selection)
-      void runtime.live(agent.id).then((native) => native?.apply({ model: selection.model }))
+      void runtime.live(agent.id).then(async (native) => {
+        await native?.apply({ model: selection.model })
+        agent.modelChanged(selection.model, selection.reasoningEffort)
+      })
     },
     contextWindow: () => {},
     saveRef: (agent, ref) => runtime.saveRef(agent.id, harness.id, ref),
@@ -152,6 +156,11 @@ export async function agentWorld(
     },
     async close() {
       await agent.dispose()
+      // What was written must read back cold: the persistence backend runs this check on every load.
+      assertReleasedV4Relationships(
+        { header: session.header as never, inheritedEventCount: session.inheritedEventCount, events: events as never },
+        KNOWN_SESSION_EVENT_TYPES,
+      )
       lifetime.abort()
       await agent.scope.dispose()
       leaveAgents()

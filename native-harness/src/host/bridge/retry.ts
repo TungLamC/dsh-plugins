@@ -4,6 +4,10 @@
  * dsh's providers (dsh 0.2.2-rc.5 and later), which dsh's chat view draws as
  * one card per retry chain, updated in place, with a countdown and the failure.
  * A retry still waiting when its step closes is shown as cancelled.
+ *
+ * dsh's log format allows one retry chain per step and provider, numbered
+ * from 1 without gaps, so every retry of one card's step continues the same
+ * chain, even after a response came back in between.
  */
 import { randomUUID } from 'node:crypto'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -20,6 +24,7 @@ export interface StepPosition {
 
 export class RetryCard {
   private chain?: RetryId
+  private attempts = 0
   private waiting?: StepPosition & { retry: number; timer: ReturnType<typeof setTimeout> }
   private readonly agent: Pick<Agent, 'session'>
   private readonly provider: string
@@ -40,6 +45,7 @@ export class RetryCard {
     // A further retry means the previous attempt was made and failed.
     this.started()
     const retryId = (this.chain ??= randomUUID() as RetryId)
+    const attempt = ++this.attempts
     const failure = { code: retry.code, message: retry.reason, ...(retry.status !== undefined ? { status: retry.status } : {}) }
     const appended = this.append(() =>
       this.agent.session.append('llm/retry', {
@@ -49,8 +55,8 @@ export class RetryCard {
         provider: this.provider,
         mode: 'normal',
         policyKey: RETRY_POLICY_KEY,
-        retry: retry.attempt,
-        maxRetries: retry.maxRetries,
+        retry: attempt,
+        maxRetries: Math.max(retry.maxRetries, attempt),
         delayMs: retry.delayMs,
         failure,
       }),
@@ -58,13 +64,12 @@ export class RetryCard {
     if (!appended) return
     const timer = setTimeout(() => this.started(), retry.delayMs)
     timer.unref?.()
-    this.waiting = { ...at, retry: retry.attempt, timer }
+    this.waiting = { ...at, retry: attempt, timer }
   }
 
-  /** A response came back: the chain is over, and a later failure starts a new card. */
+  /** A response came back: the waiting attempt was made. A later failure in this step continues the chain. */
   answered(): void {
     this.started()
-    this.chain = undefined
   }
 
   /** The step is over. A retry still waiting stays scheduled, which dsh shows as cancelled. */

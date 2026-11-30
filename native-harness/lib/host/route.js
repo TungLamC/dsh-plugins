@@ -30,11 +30,22 @@ export function installRoute(ctx, deps) {
         previous.delete(agent.id);
         agent.model.select(target);
     }
+    const driven = (agent) => deps.driven?.(agent) === true;
     // New sessions carry their preset in the header and announce nothing else.
     ctx.on('agent/created', ({ agent }) => {
-        const harness = deps.harnessOf(agent);
-        if (!harness)
+        if (driven(agent))
             return;
+        const harness = deps.harnessOf(agent);
+        if (!harness) {
+            // A dsh agent that took over a blank native session must not keep its hidden route.
+            try {
+                restore(agent);
+            }
+            catch (error) {
+                ctx.logger.warn(`native-harness: restoring ${agent.id}'s model on creation failed: ${String(error)}`);
+            }
+            return;
+        }
         // A failing listener would fail the session's creation; the input-time routing still covers it.
         try {
             ensure(agent, harness);
@@ -54,7 +65,7 @@ export function installRoute(ctx, deps) {
             // dsh's preset picker on a blank session; the event's preset is the one it now runs.
             const agent = deps.agent(session.id);
             const harness = harnessOfPreset(event.data.agentPreset);
-            if (agent)
+            if (agent && !driven(agent))
                 queueMicrotask(() => (harness ? ensure(agent, harness) : restore(agent)));
             return;
         }

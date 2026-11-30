@@ -22,6 +22,7 @@ import {
   LlmAdapter,
   type ContextFormed,
   type GenerateOptions,
+  type ImageBlock,
   type LlmResolvedModelInfo,
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
@@ -45,6 +46,7 @@ import {
   withChange,
 } from '../shared/types.ts'
 import { REMOTE, SERVICE } from '../shared/wire.ts'
+import { NativeAgent, type NativeAgentDeps } from './agent/index.ts'
 import { createTurnBridge, type TurnBridge, type TurnReason } from './bridge/index.ts'
 import { callIdOf } from './bridge/steps.ts'
 import { checkEndpoints, Config, type ClaudeEndpoint } from './config.ts'
@@ -60,6 +62,7 @@ import { installRoute, type Route } from './route.ts'
 import { SessionRuntime } from './runtime.ts'
 import { emptyRecord, openSessionStore, type SessionStore } from './store.ts'
 import { findTerminalSession, listTerminalSessions, localTerminalDeps, type TerminalDeps } from './terminal.ts'
+import type { NativeDriver } from './loop.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -188,6 +191,8 @@ export default class NativeHarness extends TypertRemoteService {
             approval: ctx.approval,
             questions: ctx.userQuestions,
             callIdOf,
+            // A NativeAgent writes the tool card from the event stream; let it catch up before the panel opens.
+            ...(agent instanceof NativeAgent ? { ready: () => agent.caughtUp() } : {}),
           }),
           signal: this.lifetime.signal,
           log,
@@ -211,9 +216,18 @@ export default class NativeHarness extends TypertRemoteService {
         return events
       },
     })
+    const image = (block: ImageBlock) => ({
+      mediaType: block.attachment.mediaType,
+      ...(ctx.attachments.imageHostPath(block.attachment) ? { path: ctx.attachments.imageHostPath(block.attachment)! } : {}),
+      read: async (signal: AbortSignal) => (await ctx.attachments.readImage(block.attachment, signal)).data,
+    })
+    const prepare = async (agent: Agent) => {
+      // dsh's Auto preset reviews every dsh tool call with a model; native sessions decide approvals themselves.
+      if (ctx.permissionPresets.current(agent.session) === 'auto') ctx.permissionPresets.set(agent.session, 'workspace-write')
+    }
     this.bridge = createTurnBridge({
       agent: (id) => ctx.agents.get(SessionId(id)),
-      harnessOf: (agent) => this.harnessOf(agent),
+      harnessOf: (agent) => this.routedHarnessOf(agent),
       open: (agent, harness, signal) => this.runtime.session(agent, harness, signal),
       closeSession: (id) => this.runtime.close(id),
       saveRef: (id, harness, ref) => this.runtime.saveRef(id, harness, ref),
@@ -223,11 +237,7 @@ export default class NativeHarness extends TypertRemoteService {
       committed: (id, harness, seq, cut) => this.runtime.committed(id, harness, seq, cut),
       command: (agent, harness, token, signal) =>
         this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
-      image: (block) => ({
-        mediaType: block.attachment.mediaType,
-        ...(ctx.attachments.imageHostPath(block.attachment) ? { path: ctx.attachments.imageHostPath(block.attachment)! } : {}),
-        read: async (signal) => (await ctx.attachments.readImage(block.attachment, signal)).data,
-      }),
+      image,
       contextWindow: (provider, model, window) => {
         const harness = harnessOfProvider(provider)
         if (harness) this.catalogs.noteWindow(harness, model, window)
@@ -242,14 +252,52 @@ export default class NativeHarness extends TypertRemoteService {
           }),
         )
       },
-      prepare: async (agent) => {
-        // dsh's Auto preset reviews every dsh tool call with a model; native sessions decide approvals themselves.
-        if (ctx.permissionPresets.current(agent.session) === 'auto')
-          ctx.permissionPresets.set(agent.session, 'workspace-write')
-      },
+      prepare,
       idleMs: config.idleMinutes * 60_000,
       log,
     })
+
+    // The Agent layer: NativeAwareLoop (the `dsh-native-harness/loop` row) runs native presets on a NativeAgent.
+    const agentDeps = (harness: HarnessId): NativeAgentDeps => ({
+      harness,
+      open: (agent, signal) => this.runtime.session(agent, harness, signal),
+      close: (agent) => this.runtime.close(agent.id),
+      prepare,
+      command: (agent, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
+      image,
+      selectModel: (agent, selection) =>
+        void this.select(agent.id, { model: selection.model, ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {}) }).catch(
+          (error: unknown) => log(`model pick: ${String(error)}`),
+        ),
+      contextWindow: (model, window) => this.catalogs.noteWindow(harness, model, window),
+      saveRef: (agent, ref) => this.runtime.saveRef(agent.id, harness, ref),
+      saveMode: (agent, mode) => this.runtime.saveMode(agent.id, harness, mode),
+      saveEndpoint: (agent, endpoint) => this.runtime.saveEndpoint(agent.id, harness, endpoint),
+      committed: (agent, seq, cut) => this.runtime.committed(agent.id, harness, seq, cut),
+      idleMs: config.idleMinutes * 60_000,
+      log,
+    })
+    const driver: NativeDriver = {
+      harnessOf: (preset) => harnessOfPreset(preset),
+      deps: agentDeps,
+      model: async (session, harness) => {
+        const record = await this.store.read(session.id)
+        const cwd = this.host.get('workingDirectory')?.get(session) ?? session.header.cwd ?? process.cwd()
+        return this.modelOf(harness, cwd, this.settingsOf(harness, cwd, record?.harness === harness ? record.settings : {}))
+      },
+      forked: (sessionId, harness, parentId) => this.runtime.forked(sessionId, harness, parentId),
+      log,
+    }
+    if (config.agentLayer) {
+      ctx.inject(['agentLoop'], (loopCtx) => {
+        const loop = loopCtx.agentLoop as unknown as { attach?: (driver: NativeDriver) => () => void }
+        if (typeof loop.attach !== 'function') {
+          log('agentLayer is on, but the agent-loop row is not dsh-native-harness/loop; native presets stay on the hidden provider')
+          return
+        }
+        loopCtx.effect(() => loop.attach!(driver), 'nativeHarness.attach()')
+      })
+    }
 
     ctx.effect(() =>
       ctx.typert.register({
@@ -263,7 +311,8 @@ export default class NativeHarness extends TypertRemoteService {
     ctx.effect(() => ctx.llm.registerAdapter(Object.values(PROVIDERS), new HiddenProvider(this.bridge, this.catalogs)))
     this.route = installRoute(ctx, {
       agent: (id) => ctx.agents.get(SessionId(id)),
-      harnessOf: (agent) => this.harnessOf(agent),
+      harnessOf: (agent) => this.routedHarnessOf(agent),
+      driven: (agent) => agent instanceof NativeAgent,
       model: async (agent, harness) => {
         const record = await this.store.read(agent.id)
         const cwd = this.cwdOf(agent)
@@ -295,6 +344,11 @@ export default class NativeHarness extends TypertRemoteService {
 
   harnessOf(agent: Agent): HarnessId | undefined {
     return harnessOfPreset(this.host.agentPresets.presetForSession(agent.session))
+  }
+
+  /** The harness of a session the hidden provider serves; a NativeAgent's session is not one. */
+  private routedHarnessOf(agent: Agent): HarnessId | undefined {
+    return agent instanceof NativeAgent ? undefined : this.harnessOf(agent)
   }
 
   /** The directory dsh last committed for a live session (a worktree once forge made one); no IO. */
@@ -391,7 +445,8 @@ export default class NativeHarness extends TypertRemoteService {
     })
     const model = this.modelOf(harness, cwd, after)
     const agent = this.host.agents.get(SessionId(sessionId))
-    if (agent) this.route.select(agent, harness, model)
+    if (agent instanceof NativeAgent) agent.modelChanged(model)
+    else if (agent) this.route.select(agent, harness, model)
     else this.route.note(sessionId, harness, model)
     return { settings: after, result }
   }

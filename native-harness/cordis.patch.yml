@@ -1,4 +1,13 @@
+# dsh's agent loop, extended (dsh-native-harness/loop). With the native-harness row's
+# `agentLayer` off it behaves as dsh's loop; on, native presets run on a NativeAgent.
+# Settings written to the `agent-loop` row (maxParallelToolCalls) belong on this row now.
+- id: agent-loop
+  disabled: true
 - insert:
+    - id: native-agent-loop
+      name: dsh-native-harness/loop
+      config:
+        agents: []
     - id: native-harness
       name: dsh-native-harness
     - id: preset-claude-code-native

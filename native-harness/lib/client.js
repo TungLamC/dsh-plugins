@@ -103,11 +103,11 @@ const REMOTE = {
 };
 
 // \0dsh-css:src/client/style.css.mjs
-const tag$1 = "dsh-native-harness/style.css";
-if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$1}"]`) === null) {
+const tag$2 = "dsh-native-harness/style.css";
+if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$2}"]`) === null) {
 	const style = document.createElement("style");
 	style.dataset.plugin = "dsh-native-harness";
-	style.dataset.pluginCss = tag$1;
+	style.dataset.pluginCss = tag$2;
 	style.textContent = ".nh-error{color:#c44;overflow-wrap:anywhere;max-width:320px}.nh-tool{min-width:0;margin-block:4px}.nh-tool-summary{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.nh-tool-heading{gap:8px}.nh-tool-body{margin:8px 0 12px 20px}.nh-tool-body pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;font-size:12px;overflow:auto}.nh-tool-caption{opacity:.7;font-size:12px}.nh-permission-trigger{border-radius:var(--dsw-radius-sm);min-width:0;max-width:220px;height:28px;color:var(--dsw-alias-label-secondary);cursor:pointer;background:0 0;border:none;outline:none;align-items:center;gap:4px;padding:0 4px 0 8px;font-size:13px;font-weight:500;line-height:20px;display:inline-flex}.nh-permission-trigger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.nh-permission-trigger:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}.nh-permission-trigger:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}.nh-permission-icon{flex:none;display:inline-flex}.nh-permission-icon svg{width:14px;height:14px}.nh-permission-label{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.nh-permission-chevron{color:var(--dsw-alias-label-caption);flex:none;transition:transform .12s;display:inline-flex}.nh-permission-chevron.is-open{transform:rotate(180deg)}@container (width<=460px){.nh-permission-trigger:has(.nh-permission-icon) .nh-permission-label{display:none}}.nh-resume-trigger{border-radius:var(--dsw-radius-sm);min-height:24px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:0;align-items:center;gap:4px;padding:2px 6px;font-size:12px;line-height:18px;display:inline-flex}.nh-resume-trigger:hover,.nh-resume-trigger:focus-visible{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-fill-l1)}.nh-resume-id,.nh-resume-full-id{font-family:var(--dsw-font-mono)}.nh-resume-panel{position-area:none;top:max(12px, calc(anchor(bottom) + 5px));bottom:12px;left:max(12px, anchor(left));position-try-fallbacks:--nh-below-window, --nh-above, --nh-viewport;z-index:1100;box-sizing:border-box;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:min(520px,100vw - 32px);height:fit-content;min-height:0;box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);border:0;flex-direction:column;place-self:start;gap:6px;margin:0;padding:10px 12px;font-size:12px;line-height:18px;display:flex;position:fixed;right:12px}.nh-resume-caption{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}.nh-resume-full-id{overflow-wrap:anywhere;user-select:all}.nh-resume-warning,.nh-resume-note{margin:2px 0 0}.nh-resume-warning{color:var(--dsw-alias-state-warning-primary,#b26b00)}.nh-resume-note{color:var(--dsw-alias-label-secondary)}.nh-terminal-option{align-items:center;gap:2px;min-width:0;max-width:min(340px,50vw);display:inline-flex}.nh-terminal-trigger{min-width:0}.nh-terminal-trigger[aria-pressed=true]{color:var(--dsw-alias-label-secondary)}.nh-terminal-label{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.nh-terminal-cancel{flex:none;padding:2px 4px}.nh-terminal-error{text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--dsw-alias-state-error-primary);font-size:12px;overflow:hidden}.nh-terminal-panel{width:min(560px,100vw - 32px)}.nh-terminal-heading{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:20px}.nh-terminal-list{flex-direction:column;gap:2px;max-height:min(360px,45vh);margin:0 -6px;display:flex;overflow-y:auto}.nh-terminal-row{border-radius:var(--dsw-radius-sm);width:100%;color:inherit;font:inherit;text-align:left;cursor:pointer;background:0 0;border:0;outline:none;grid-template-columns:minmax(0,1fr) 14px;align-items:center;column-gap:8px;padding:5px 6px;display:grid}.nh-terminal-row:hover,.nh-terminal-row:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}.nh-terminal-row[aria-checked=true]{background:var(--dsw-alias-fill-l1)}.nh-terminal-row-title,.nh-terminal-row-meta{white-space:nowrap;grid-column:1;min-width:0;overflow:hidden}.nh-terminal-row-title{text-overflow:ellipsis;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}.nh-terminal-row-meta{color:var(--dsw-alias-label-tertiary);align-items:center;gap:8px;font-size:11px;line-height:16px;display:flex}.nh-terminal-row-branch{text-overflow:ellipsis;min-width:0;overflow:hidden}.nh-terminal-row .nh-picker-check{grid-area:1/2/span 2}.nh-terminal-warning{color:var(--dsw-alias-state-warn-label);margin:2px 0 0}.nh-terminal-actions{justify-content:flex-end;display:flex}.nh-tasks-anchor{min-width:0;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px));display:inline-flex}.nh-tasks-pill{border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);font:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;background:0 0;border:none;align-items:center;gap:6px;padding:1px 8px;display:inline-flex}.nh-tasks-pill:hover,.nh-tasks-pill[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}.nh-tasks-panel{position-area:none;top:max(12px, var(--dsh-frame-overlay-top,12px));bottom:max(12px, calc(anchor(top) + 6px));left:max(12px, anchor(left));position-try-fallbacks:--nh-above-window, --nh-below, --nh-viewport;z-index:1100;box-sizing:border-box;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:min(520px,100vw - 32px);height:fit-content;min-height:0;max-height:min(420px,100dvh - 120px);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);border:0;flex-direction:column;place-self:end start;gap:4px;margin:0;padding:8px;font-size:12px;line-height:17px;display:flex;position:fixed;right:12px}.nh-tasks-title{color:var(--dsw-alias-label-tertiary);padding:2px 6px 4px;font-size:11px;line-height:16px}.nh-tasks-list{flex-direction:column;gap:1px;min-height:0;margin:0;padding:0;list-style:none;display:flex;overflow:auto}.nh-tasks-row{border-radius:var(--dsw-radius-md);align-items:center;gap:8px;padding:5px 6px;display:flex}.nh-tasks-row:hover{background:var(--dsw-alias-fill-l1)}.nh-tasks-main{flex-direction:column;flex:1;gap:2px;min-width:0;display:flex}.nh-tasks-primary{align-items:baseline;gap:6px;min-width:0;display:flex}.nh-tasks-kind{border-radius:var(--dsw-radius-xs);background:var(--dsw-alias-fill-l2);color:var(--dsw-alias-label-secondary);flex:none;padding:0 5px;font-size:10px;line-height:16px}.nh-tasks-label{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;overflow:hidden}.nh-tasks-secondary{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;font-size:11px}.nh-tasks-stop{border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-specific-menu,transparent);color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer;flex:none;padding:2px 8px}.nh-tasks-stop:hover:not(:disabled),.nh-tasks-stop:focus-visible{border-color:color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent);color:var(--dsw-alias-state-error-primary)}.nh-tasks-stop:disabled{cursor:default;opacity:.6}@position-try --nh-below-window{position-area:none;top:max(12px, calc(anchor(bottom) + 5px));bottom:12px;left:12px;right:12px;margin:0;align-self:safe start;justify-self:safe end}@position-try --nh-above-window{position-area:none;top:max(12px, var(--dsh-frame-overlay-top,12px));bottom:max(12px, calc(anchor(top) + 6px));left:12px;right:12px;margin:0;align-self:safe end;justify-self:safe end}@position-try --nh-above{top:max(12px, var(--dsh-frame-overlay-top,12px));bottom:max(12px, calc(anchor(top) + 5px));align-self:end}@position-try --nh-below{top:max(12px, calc(anchor(bottom) + 6px));bottom:12px;align-self:start}@position-try --nh-viewport{position-area:none;inset:max(12px, var(--dsh-frame-overlay-top,12px)) 12px 12px;margin:0;align-self:safe start;justify-self:safe end}";
 	document.head.appendChild(style);
 }
@@ -490,7 +490,16 @@ const en = {
 	fastLabel: "Fast mode",
 	fastOff: "Turn on fast mode (uses more of your limits)",
 	fastOn: "Fast mode is on; click to turn it off",
-	fastFailed: "Not saved"
+	fastFailed: "Could not save",
+	modeHint: "Choose what runs the new task",
+	modeMenu: "Agent mode",
+	modeGroupDsh: "DeepSeek Harness",
+	modeGroupNative: "Local harnesses",
+	modeNewSession: "New session",
+	modeNewSessionHint: "Runs on another engine, so it opens a new session; this blank one stays for later.",
+	modeFailed: "Could not switch to {name}: {reason}",
+	engineReplaced: "This session moved to another engine. Reload the page to continue here.",
+	reload: "Reload"
 };
 const zh = {
 	model: "模型",
@@ -606,7 +615,16 @@ const zh = {
 	fastLabel: "快速模式",
 	fastOff: "开启快速模式（消耗更多额度）",
 	fastOn: "快速模式已开启，点击关闭",
-	fastFailed: "保存失败"
+	fastFailed: "保存失败",
+	modeHint: "选择新任务由谁来跑",
+	modeMenu: "Agent 模式",
+	modeGroupDsh: "DeepSeek Harness",
+	modeGroupNative: "本机 Harness",
+	modeNewSession: "新会话",
+	modeNewSessionHint: "换了引擎，会开一个新会话；这个空白会话留着下次用。",
+	modeFailed: "切换到 {name} 失败：{reason}",
+	engineReplaced: "这个会话换了引擎，刷新页面后继续。",
+	reload: "刷新"
 };
 
 // src/shared/icons.ts
@@ -953,11 +971,11 @@ function BrandIcon({ harness, size = 16 }) {
 }
 
 // \0dsh-css:src/client/picker.css.mjs
-const tag = "dsh-native-harness/picker.css";
-if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag}"]`) === null) {
+const tag$1 = "dsh-native-harness/picker.css";
+if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$1}"]`) === null) {
 	const style = document.createElement("style");
 	style.dataset.plugin = "dsh-native-harness";
-	style.dataset.pluginCss = tag;
+	style.dataset.pluginCss = tag$1;
 	style.textContent = ".nh-controls{min-width:0;position:relative}.nh-brand{flex:none;justify-content:center;align-items:center;display:inline-flex}.nh-picker-pending{background:var(--dsw-alias-state-warn-primary);border-radius:50%;flex:none;width:6px;height:6px}.nh-picker-trigger{border-radius:var(--dsw-radius-sm);min-width:0;max-width:min(360px,45cqw);height:28px;color:var(--dsw-alias-label-secondary);cursor:pointer;background:0 0;border:none;outline:none;align-items:center;gap:4px;padding:0 4px 0 8px;font-size:13px;font-weight:400;line-height:20px;display:flex}.nh-picker-trigger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.nh-picker-trigger:focus-visible:not([data-selection-focus]){box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}.nh-picker-trigger:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}.nh-picker-trigger-label,.nh-picker-trigger-effort{display:var(--dsh-composer-model-text-display,block);text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}.nh-picker-trigger-effort{color:var(--dsw-alias-label-caption);flex-shrink:1000}.nh-picker-chevron{color:var(--dsw-alias-label-caption);flex:none;transition:transform .12s}.nh-picker-chevron.is-open{transform:rotate(180deg)}.nh-picker-menu{box-sizing:border-box;top:max(12px, var(--dsh-frame-overlay-top,12px));left:12px;right:anchor(right);bottom:calc(anchor(top) + 8px);z-index:1100;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:fit-content;min-width:min(240px,100vw - 24px);max-width:min(560px,100vw - 24px);height:fit-content;max-height:min(400px,100dvh - 96px);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);border:0;flex-direction:column;place-self:safe end;margin:0;padding:4px;display:flex;position:fixed;overflow:hidden}.nh-picker-columns{flex:auto;gap:4px;min-height:0;display:flex}.nh-picker-models{flex-direction:column;flex:260px;min-width:220px;max-width:280px;min-height:0;display:flex}.nh-picker-efforts{border-left:1px solid var(--dsw-alias-border-l2);flex:0 0 140px;padding-left:4px}@media (width<=520px){.nh-picker-columns{flex-direction:column}.nh-picker-models{flex:auto;max-width:none}.nh-picker-efforts{border-left:0;border-top:1px solid var(--dsw-alias-border-l2);flex:0 auto;max-height:40%;padding:4px 0 0}}.nh-picker-footer{border-top:1px solid var(--dsw-alias-border-l2);flex:none;margin-top:4px;padding-top:4px}.nh-picker-scroll{min-height:0;overflow-y:auto}.nh-picker-option{box-sizing:border-box;border-radius:var(--dsw-radius-md);width:auto;min-width:100%;min-height:34px;color:inherit;text-align:left;cursor:pointer;background:0 0;border:none;outline:none;align-items:center;gap:6px;padding:5px 7px;font-size:13px;font-weight:400;line-height:18px;display:flex}.nh-picker-option>svg{flex:none}.nh-picker-option:not(.nh-picker-model-option):hover:not([aria-disabled]),.nh-picker-option:focus-visible,.nh-picker-model-option[data-highlighted]:not([aria-disabled]){background:var(--dsw-alias-interactive-bg-hover)}.nh-picker-option[aria-disabled]{color:var(--dsw-alias-label-dimmed);cursor:default}.nh-picker-option[aria-disabled] .nh-picker-check{color:inherit}.nh-picker-option-icon svg,.nh-picker-trigger-icon svg{display:block}.nh-picker-option-name{text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;overflow:hidden}.nh-picker-check{color:var(--dsw-alias-label-primary);flex:0 0 14px;place-items:center;display:grid}.nh-picker-check svg{width:14px;height:14px}.nh-picker-option-icon{width:16px;height:16px}.nh-provider-image{object-fit:contain;display:block}.nh-picker-search-row{flex:none;margin:2px 0 3px;position:relative}.nh-picker-search-row .nh-picker-search{border-radius:var(--dsw-radius-md);background:0 0;border:0 solid #0000;height:auto;padding:5px 7px;display:flex}.nh-picker-search-row .nh-picker-search.has-query{padding-right:34px}.nh-picker-search-row .nh-picker-search:focus-within{border-color:#0000}.nh-picker-search input{padding:0;font-size:12px;line-height:normal}.nh-picker-search input::placeholder{color:var(--dsw-alias-label-caption)}.nh-picker-search-clear{width:24px;height:24px;color:var(--dsw-alias-label-secondary);cursor:pointer;background:0 0;border:none;border-radius:50%;justify-content:center;align-items:center;padding:0;display:inline-flex;position:absolute;top:50%;right:4px;transform:translateY(-50%)}.nh-picker-search-clear:hover,.nh-picker-search-clear:focus-visible{background:var(--dsw-alias-interactive-bg-hover);outline:none}.nh-picker-status{color:var(--dsw-alias-label-tertiary);padding:8px;font-size:12px;line-height:18px}.nh-picker-error{border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover-danger);color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;justify-content:space-between;align-items:flex-start;gap:6px;max-width:320px;margin-bottom:3px;padding:6px 7px;font-size:11px;line-height:16px;display:flex}.nh-picker-error button{color:inherit;font:inherit;cursor:pointer;background:0 0;border:none;flex:none;padding:0}.nh-team-row{border-radius:var(--dsw-radius-md);min-height:34px;color:var(--dsw-alias-label-primary);justify-content:space-between;align-items:center;gap:16px;padding:0 8px;font-size:13px;line-height:20px;display:flex;position:relative}.nh-team-label{align-items:center;gap:4px;min-width:0;display:inline-flex}.nh-team-info{z-index:1;width:20px;height:20px;color:var(--dsw-alias-label-caption);flex:none;padding:0;position:relative}.nh-team-row .nh-team-switch{position:static}.nh-team-switch:after{content:\"\";border-radius:var(--dsw-radius-md);position:absolute;inset:0}.nh-team-row:has(.nh-team-switch:focus-visible){background:var(--dsw-alias-interactive-bg-hover)}@media (hover:hover){.nh-team-row:has(.nh-team-switch:not(:disabled)):hover{background:var(--dsw-alias-interactive-bg-hover)}}.nh-team-dialog{width:min(440px,100%);max-height:100%}.nh-team-dialog-content{overscroll-behavior:contain;min-height:0;overflow-y:auto}.nh-team-dialog-copy{overflow-wrap:anywhere;min-width:0;color:var(--dsw-alias-label-secondary);font-size:14px;line-height:22px}.nh-team-dialog-copy p{margin:0}.nh-team-dialog-copy p+p{margin-top:12px}.nh-team-dialog-error{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere}.nh-fast{align-items:center;margin-right:-8px;display:inline-flex;position:relative}.nh-fast-bolt{border-radius:var(--dsw-radius-sm);height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:none;justify-content:center;align-items:center;padding:0 2px;display:inline-flex}.nh-fast-bolt:hover:not(:disabled){color:var(--dsw-alias-label-secondary)}.nh-fast-bolt:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}.nh-fast-bolt:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}.nh-fast-bolt.is-on,.nh-fast-bolt.is-on:hover:not(:disabled){color:var(--dsw-alias-state-business-primary)}.nh-fast-bolt.is-on:disabled{color:var(--dsw-alias-state-business-primary);opacity:.6}.nh-fast-message{color:var(--dsw-alias-label-tertiary);white-space:nowrap;margin-bottom:4px;font-size:12px;line-height:18px;position:absolute;bottom:100%;right:0}.nh-fast-message.is-error{color:var(--dsw-alias-state-error-primary)}";
 	document.head.appendChild(style);
 }
@@ -2630,6 +2648,354 @@ function Picker({ sessionId, actions, views, t }) {
 	});
 }
 
+// src/client/modes.ts
+/** The same kind runs on the same engine: dsh's loop, or one particular harness. */
+const sameKind = (a, b) => harnessOfPreset(a) === harnessOfPreset(b);
+/** Built-in presets publish no display copy; dsh's own locale names them (`presetDisplayText` in dsh-agent-preset-registry). */
+const BUILT_IN = {
+	standard: ["presetStandardName", "presetStandardDescription"],
+	ptc: ["presetPtcName", "presetPtcDescription"],
+	minimal: ["presetMinimalName", "presetMinimalDescription"],
+	cordis: ["presetCordisName", "presetCordisDescription"]
+};
+/** Shipped presets dsh shows only with the developer tools preference on. */
+const DEVELOPER_ONLY = /* @__PURE__ */ new Set(["ptc", "minimal"]);
+function createModes(ctx, startSession) {
+	const remote = ctx.remote.agentPresets;
+	const sessions = ctx.sessions.list;
+	const builtIn = (key) => ctx.locale.bind("settings.agentPreset")(key);
+	const developer = ctx.get("configForms")?.developerTools?.enabled;
+	let roster = [];
+	let state = {
+		options: [],
+		fallback: ""
+	};
+	let generation = 0;
+	const listeners = /* @__PURE__ */ new Set();
+	const publish = (patch) => {
+		state = {
+			...state,
+			...patch
+		};
+		for (const listener of listeners) listener();
+	};
+	const project = () => {
+		const showAll = developer?.getSnapshot() ?? true;
+		const options = roster.filter((preset) => preset.broken === void 0).filter((preset) => showAll || preset.name !== void 0 || !DEVELOPER_ONLY.has(preset.id)).map((preset) => {
+			const keys = preset.name === void 0 ? BUILT_IN[preset.id] : void 0;
+			const name = keys ? builtIn(keys[0]) : preset.name ?? preset.id;
+			const description = keys ? builtIn(keys[1]) : preset.description;
+			const harness = harnessOfPreset(preset.id);
+			return {
+				id: preset.id,
+				name,
+				...description ? { description } : {},
+				...harness ? { harness } : {}
+			};
+		});
+		const fallback = roster.find((preset) => preset.isDefault)?.id ?? roster[0]?.id ?? "";
+		publish({
+			options,
+			fallback
+		});
+	};
+	const load = () => {
+		const mine = ++generation;
+		remote.list().then((result) => {
+			if (mine !== generation) return;
+			if (!result.ok) {
+				roster = [];
+				if (result.error.code !== "gateway/invocation-unavailable") publish({ error: result.error.message });
+			} else roster = result.value.presets;
+			project();
+		}).catch((error) => {
+			if (mine === generation) publish({ error: error instanceof Error ? error.message : String(error) });
+		});
+	};
+	const presetOf = (sessionId) => {
+		const value = sessions.getSnapshot().byId[sessionId]?.projectionValues?.agentPreset;
+		return typeof value === "string" ? value : void 0;
+	};
+	const choose = async (sessionId, id) => {
+		const summary = sessionId === void 0 ? void 0 : sessions.getSnapshot().byId[sessionId];
+		if (sessionId === void 0 || summary === void 0 || summary.blank !== true) {
+			publish({
+				staged: id,
+				error: void 0
+			});
+			return;
+		}
+		const current = presetOf(sessionId) ?? state.fallback;
+		publish({
+			staged: void 0,
+			error: void 0
+		});
+		if (id === current) return void 0;
+		if (!sameKind(id, current)) {
+			startSession(id);
+			return;
+		}
+		const result = await remote.select(sessionId, id);
+		return result.ok ? void 0 : result.error.message;
+	};
+	const settle = (sessionId) => {
+		const staged = state.staged;
+		if (staged === void 0) return;
+		if (sessions.getSnapshot().byId[sessionId]?.blank !== true) return;
+		choose(sessionId, staged).then((failure) => {
+			if (failure) publish({ error: failure });
+		});
+	};
+	ctx.on("connection/reset", load);
+	ctx.effect(() => ctx.remote.$on("settings/document-updated", (ns) => {
+		if (ns === "agent-preset-registry") load();
+	}));
+	if (developer) ctx.effect(() => developer.subscribe(project));
+	return {
+		subscribe(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		getSnapshot: () => state,
+		load,
+		choose,
+		settle
+	};
+}
+
+// \0dsh-css:src/client/mode.css.mjs
+const tag = "dsh-native-harness/mode.css";
+if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag}"]`) === null) {
+	const style = document.createElement("style");
+	style.dataset.plugin = "dsh-native-harness";
+	style.dataset.pluginCss = tag;
+	style.textContent = ".nh-mode{min-width:54px;max-width:100%;display:inline-flex;position:relative}.nh-mode-trigger{border-radius:var(--dsw-radius-sm);min-width:0;max-width:min(100%,260px);min-height:28px;color:var(--dsw-alias-label-primary);white-space:nowrap;cursor:pointer;background:0 0;border:none;outline:none;align-items:center;gap:6px;padding:0 8px 0 6px;font-size:13px;font-weight:500;line-height:20px;transition:background-color .12s;display:inline-flex}.nh-mode-trigger[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover)}@media (hover:hover){.nh-mode-trigger:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}}.nh-mode-trigger:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}.nh-mode-trigger:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}.nh-mode-trigger-icon{border-radius:5px;width:18px;height:18px}.nh-mode-trigger-label{text-overflow:ellipsis;min-width:0;overflow:hidden}.nh-mode-error{z-index:1;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-fill-l1);width:max-content;max-width:min(420px,80vw);color:var(--dsw-alias-state-error-primary);white-space:normal;padding:4px 8px;font-size:12px;line-height:18px;position:absolute;top:calc(100% + 4px);left:0}.nh-mode-menu{box-sizing:border-box;position-area:block-end span-inline-end;position-try-fallbacks:flip-block;position-try-order:most-block-size;z-index:1100;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:min(380px,100vw - 24px);max-height:min(520px,100% - 12px);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);border:0;flex-direction:column;margin:6px 0;padding:6px;animation:.12s ease-out nh-mode-menu-in;display:flex;position:fixed;overflow-y:auto}@keyframes nh-mode-menu-in{0%{opacity:0;transform:translateY(-4px)}}@media (prefers-reduced-motion:reduce){.nh-mode-menu{animation:none}}.nh-mode-option{box-sizing:border-box;border-radius:var(--dsw-radius-md);width:100%;min-height:48px;color:inherit;text-align:left;cursor:pointer;background:0 0;border:none;outline:none;grid-template-columns:32px minmax(0,1fr) 14px;align-items:center;column-gap:10px;padding:7px 8px;display:grid}.nh-mode-option[data-highlighted]{background:var(--dsw-alias-interactive-bg-hover)}.nh-mode-option-icon{background:var(--dsw-alias-bg-layer-2);width:32px;height:32px;color:var(--dsw-alias-label-primary);border-radius:9px;transition:background-color .12s}.nh-mode-option[data-highlighted] .nh-mode-option-icon,.nh-mode-option[aria-checked=true] .nh-mode-option-icon{background:var(--dsw-alias-bg-layer-3)}.nh-mode-option-text{flex-direction:column;gap:2px;min-width:0;display:flex}.nh-mode-option-name{min-width:0;color:var(--dsw-alias-label-primary);align-items:center;gap:6px;font-size:13px;font-weight:500;line-height:18px;display:flex}.nh-mode-option-description{-webkit-line-clamp:2;color:var(--dsw-alias-label-tertiary);-webkit-box-orient:vertical;font-size:12px;line-height:17px;display:-webkit-box;overflow:hidden}.nh-mode-option-tag{border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);border-radius:999px;flex:none;padding:0 6px;font-size:11px;font-weight:400;line-height:16px}.nh-mode-note{z-index:1;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2);width:max-content;max-width:min(460px,80vw);color:var(--dsw-alias-label-secondary);white-space:normal;align-items:center;gap:10px;padding:6px 6px 6px 10px;font-size:12px;font-weight:400;line-height:18px;display:flex;position:absolute;top:calc(100% + 6px);left:0}.nh-mode-note button{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);cursor:pointer;flex:none;padding:2px 10px;font-size:12px;line-height:18px}.nh-mode-note button:hover{background:var(--dsw-alias-interactive-bg-hover)}";
+	document.head.appendChild(style);
+}
+
+// src/client/ModeSeat.tsx
+/**
+* The agent-mode chip on the new-session screen, in place of dsh's preset chip
+* (`conversation.hero.agentPreset`).
+*
+* The chip shows the engine that will run the task: dsh's own mark for its
+* modes, the harness brand for Claude Code, Codex and Antigravity. The menu
+* groups the modes by engine; on a blank session, a mode of the other engine
+* is tagged "new session", because picking it opens a session created with
+* that mode rather than switching this one (see `modes.ts`).
+*
+* ↑/↓ move, Enter picks, Escape closes; a click outside closes.
+*
+* dsh's own "New session" names no mode, so it may reuse a blank session of
+* the other engine and switch it in place; dsh then rebuilds that session and
+* the page keeps it flagged as removed. Under the chip a note then says to
+* reload, the only way back to a working composer.
+*/
+function ModeIcon({ option, size = 16 }) {
+	return option?.harness ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(BrandIcon, {
+		harness: option.harness,
+		size
+	}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.FishLogo, { size });
+}
+function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainInfo, modes, t }) {
+	const state = (0, react.useSyncExternalStore)(modes.subscribe, modes.getSnapshot);
+	const main = useSessionRetainInfo((info) => sessionId === void 0 || (info?.retainedBy.mainView ?? 0) > 0);
+	const listed = useSessions((list) => {
+		const value = sessionId === void 0 ? void 0 : list.byId[sessionId]?.projectionValues?.agentPreset;
+		return typeof value === "string" ? value : void 0;
+	});
+	const blank = useSessions((list) => sessionId !== void 0 && list.byId[sessionId]?.blank === true);
+	const removed = useSession((snapshot) => snapshot.removed === true) === true;
+	const listedAgain = useSessions((list) => sessionId !== void 0 && list.byId[sessionId] !== void 0);
+	const replaced = removed && listedAgain;
+	const [open, setOpen] = (0, react.useState)(false);
+	const [busy, setBusy] = (0, react.useState)(false);
+	const [failure, setFailure] = (0, react.useState)("");
+	const [highlighted, setHighlighted] = (0, react.useState)(0);
+	const root = (0, react.useRef)(null);
+	const menu = (0, react.useRef)(null);
+	const trigger = (0, react.useRef)(null);
+	const id = (0, react.useId)();
+	const anchorName = `--nh-mode-${id.replaceAll(":", "")}`;
+	(0, react.useEffect)(() => modes.load(), [modes]);
+	(0, react.useEffect)(() => {
+		if (sessionId !== void 0 && blank) modes.settle(sessionId);
+	}, [
+		modes,
+		sessionId,
+		blank
+	]);
+	const current = state.staged ?? listed ?? state.fallback;
+	const chosen = state.options.find((option) => option.id === current);
+	const groups = (0, react.useMemo)(() => [{
+		key: "dsh",
+		label: t("modeGroupDsh"),
+		options: state.options.filter((option) => !option.harness)
+	}, {
+		key: "native",
+		label: t("modeGroupNative"),
+		options: state.options.filter((option) => option.harness)
+	}].filter((group) => group.options.length > 0), [state.options, t]);
+	const flat = (0, react.useMemo)(() => groups.flatMap((group) => group.options), [groups]);
+	(0, react.useEffect)(() => {
+		if (!open) return;
+		setHighlighted(Math.max(0, flat.findIndex((option) => option.id === current)));
+		const outside = (event) => {
+			const target = event.target;
+			if (target instanceof Node && (root.current?.contains(target) || menu.current?.contains(target))) return;
+			setOpen(false);
+		};
+		document.addEventListener("pointerdown", outside, true);
+		return () => document.removeEventListener("pointerdown", outside, true);
+	}, [
+		open,
+		flat,
+		current
+	]);
+	(0, react.useEffect)(() => {
+		if (open) menu.current?.querySelector("[data-highlighted]")?.scrollIntoView({ block: "nearest" });
+	}, [open, highlighted]);
+	if (!main || state.options.length === 0) return null;
+	const pick = async (option) => {
+		setOpen(false);
+		trigger.current?.focus();
+		setFailure("");
+		setBusy(true);
+		try {
+			const refused = await modes.choose(sessionId, option.id);
+			if (refused) setFailure(t("modeFailed", {
+				name: option.name,
+				reason: refused
+			}));
+		} catch (error) {
+			setFailure(t("modeFailed", {
+				name: option.name,
+				reason: error instanceof Error ? error.message : String(error)
+			}));
+		} finally {
+			setBusy(false);
+		}
+	};
+	const onKeyDown = (event) => {
+		if (!open) return;
+		if (event.key === "Escape") {
+			event.preventDefault();
+			setOpen(false);
+			trigger.current?.focus();
+		} else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			event.preventDefault();
+			const step = event.key === "ArrowDown" ? 1 : -1;
+			setHighlighted((index) => (index + step + flat.length) % flat.length);
+		} else if (event.key === "Enter") {
+			event.preventDefault();
+			const option = flat[highlighted];
+			if (option) pick(option);
+		} else if (event.key === "Tab") setOpen(false);
+	};
+	const error = failure || state.error || "";
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		ref: root,
+		className: "nh-mode",
+		onKeyDown,
+		children: [
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+				ref: trigger,
+				type: "button",
+				className: "nh-mode-trigger",
+				style: { anchorName },
+				"aria-haspopup": "menu",
+				"aria-expanded": open,
+				"aria-controls": open ? `${id}-menu` : void 0,
+				"aria-busy": busy,
+				title: error || t("modeHint"),
+				disabled: busy,
+				onClick: () => setOpen((value) => !value),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "nh-brand nh-mode-trigger-icon",
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ModeIcon, { option: chosen })
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "nh-mode-trigger-label",
+						children: chosen?.name ?? current
+					}),
+					busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, {
+						size: 12,
+						className: `nh-picker-chevron${open ? " is-open" : ""}`
+					})
+				]
+			}),
+			replaced && !open ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "nh-mode-note",
+				role: "status",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t("engineReplaced") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: () => window.location.reload(),
+					children: t("reload")
+				})]
+			}) : error && !open && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: "nh-mode-error",
+				role: "alert",
+				children: error
+			}),
+			open && (0, react_dom.createPortal)(/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuSurface, {
+				ref: menu,
+				id: `${id}-menu`,
+				className: "nh-mode-menu",
+				role: "menu",
+				"aria-label": t("modeMenu"),
+				style: { positionAnchor: anchorName },
+				onKeyDown,
+				children: groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuGroup, {
+					label: group.label,
+					children: group.options.map((option) => {
+						const index = flat.indexOf(option);
+						const checked = option.id === current;
+						const opensNew = sessionId !== void 0 && blank && !checked && !sameKind(option.id, current);
+						return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+							type: "button",
+							role: "menuitemradio",
+							"aria-checked": checked,
+							className: "nh-mode-option",
+							"data-highlighted": index === highlighted ? "" : void 0,
+							tabIndex: -1,
+							onMouseMove: () => index !== highlighted && setHighlighted(index),
+							onClick: () => void pick(option),
+							children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: `nh-brand nh-mode-option-icon${option.harness ? " is-native" : ""}`,
+									children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ModeIcon, {
+										option,
+										size: 18
+									})
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+									className: "nh-mode-option-text",
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+										className: "nh-mode-option-name",
+										children: [option.name, opensNew && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: "nh-mode-option-tag",
+											title: t("modeNewSessionHint"),
+											children: t("modeNewSession")
+										})]
+									}), option.description && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: "nh-mode-option-description",
+										children: option.description
+									})]
+								}),
+								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: "nh-picker-check",
+									children: checked && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCheckOutlineRegular, {})
+								})
+							]
+						}, option.id);
+					})
+				}, group.key))
+			}), document.body)
+		]
+	});
+}
+
 // src/client/index.ts
 const NS = "nativeHarness";
 const inject = [
@@ -2739,6 +3105,15 @@ async function apply(ctx) {
 		locale: NS
 	}, ActivityView));
 	await ctx.remote.$mount(REMOTE);
+	ctx.inject(["uiWorkspace", "remote.agentPresets"], (scope) => {
+		const modes = createModes(scope, (agentPreset) => scope.uiWorkspace.startSession(void 0, { agentPreset }));
+		scope.slots.inject("conversation.hero.agentPreset", () => scope.slots.register({
+			name: "conversation.hero.agentPreset",
+			priority: -10,
+			locale: NS,
+			inject: () => ({ modes })
+		}, ModeSeat));
+	});
 	ctx.inject([
 		"remote.nativeHarness",
 		"remote.permissionPresets",

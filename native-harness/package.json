@@ -15,6 +15,7 @@
   "exports": {
     ".": "./lib/host/index.js",
     "./preset": "./lib/host/preset.js",
+    "./loop": "./lib/host/loop.js",
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
@@ -41,7 +42,8 @@
         "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-ui-input-trigger",
-        "@deepseek-ai/dsh-client-ui-model-selection"
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
   },
@@ -80,6 +82,7 @@
     "@deepseek-ai/dsh-persona": ">=0.2.2-rc.5",
     "@deepseek-ai/dsh-scope": ">=0.2.2-rc.5",
     "@deepseek-ai/dsh-session": ">=0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-persistence": ">=0.2.2-rc.5",
     "@deepseek-ai/dsh-session-projection": ">=0.2.2-rc.5",
     "@deepseek-ai/dsh-session-query": ">=0.2.2-rc.5",
     "@deepseek-ai/dsh-storage": ">=0.2.2-rc.5",
@@ -123,6 +126,8 @@
     "@deepseek-ai/dsh-persona": "catalog:dsh-0.2.3",
     "@deepseek-ai/dsh-scope": "catalog:dsh-0.2.3",
     "@deepseek-ai/dsh-session": "catalog:dsh-0.2.3",
+    "@deepseek-ai/dsh-session-format-v3-to-v4": "catalog:dsh-0.2.3",
+    "@deepseek-ai/dsh-session-persistence": "catalog:dsh-0.2.3",
     "@deepseek-ai/dsh-session-projection": "catalog:dsh-0.2.3",
     "@deepseek-ai/dsh-session-query": "catalog:dsh-0.2.3",
     "@deepseek-ai/dsh-storage": "catalog:dsh-0.2.3",

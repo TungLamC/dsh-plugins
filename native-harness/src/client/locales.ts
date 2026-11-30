@@ -117,7 +117,16 @@ export const en = {
   fastLabel: 'Fast mode',
   fastOff: 'Turn on fast mode (uses more of your limits)',
   fastOn: 'Fast mode is on; click to turn it off',
-  fastFailed: 'Not saved',
+  fastFailed: 'Could not save',
+  modeHint: 'Choose what runs the new task',
+  modeMenu: 'Agent mode',
+  modeGroupDsh: 'DeepSeek Harness',
+  modeGroupNative: 'Local harnesses',
+  modeNewSession: 'New session',
+  modeNewSessionHint: 'Runs on another engine, so it opens a new session; this blank one stays for later.',
+  modeFailed: 'Could not switch to {name}: {reason}',
+  engineReplaced: 'This session moved to another engine. Reload the page to continue here.',
+  reload: 'Reload',
 }
 export const zh: Record<keyof typeof en, string> = {
   model: '模型',
@@ -234,6 +243,15 @@ export const zh: Record<keyof typeof en, string> = {
   fastOff: '开启快速模式（消耗更多额度）',
   fastOn: '快速模式已开启，点击关闭',
   fastFailed: '保存失败',
+  modeHint: '选择新任务由谁来跑',
+  modeMenu: 'Agent 模式',
+  modeGroupDsh: 'DeepSeek Harness',
+  modeGroupNative: '本机 Harness',
+  modeNewSession: '新会话',
+  modeNewSessionHint: '换了引擎，会开一个新会话；这个空白会话留着下次用。',
+  modeFailed: '切换到 {name} 失败：{reason}',
+  engineReplaced: '这个会话换了引擎，刷新页面后继续。',
+  reload: '刷新',
 }
 export type LocaleKey = keyof typeof en
 export type Translate = (key: LocaleKey, params?: Record<string, string>) => string

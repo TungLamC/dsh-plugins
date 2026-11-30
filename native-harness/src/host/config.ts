@@ -19,6 +19,8 @@ export interface Config {
   codexCommand: string
   antigravityCommand: string
   idleMinutes: number
+  /** Run native presets on dsh's Agent layer (NativeAgent) instead of the hidden provider. */
+  agentLayer: boolean
   defaults: {
     'claude-code': Required<Pick<HarnessSettings, 'model' | 'effort' | 'mode' | 'endpoint'>>
     codex: Required<Pick<HarnessSettings, 'model' | 'effort' | 'mode'>> & Pick<HarnessSettings, 'fast'>
@@ -59,6 +61,9 @@ export const Config = Schema.object({
     .default('agy')
     .description('Antigravity CLI executable (name on PATH or absolute path), started as `agy acp`.'),
   idleMinutes: Schema.number().min(1).max(1440).default(15).description('Close an idle native process after this many minutes.'),
+  agentLayer: Schema.boolean()
+    .default(false)
+    .description('Run native presets on the Agent layer (in development); off keeps the hidden provider.'),
   defaults: Schema.object({
     'claude-code': Schema.object({
       ...settingsFields('opus', 'xhigh', 'auto', 'Claude Code'),

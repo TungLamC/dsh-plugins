@@ -9,7 +9,7 @@
  *   [agent/inbox/spliced (claim)]  step/start  user/message…   the input that opens the turn
  *   one dsh step per native main-loop call:
  *     [agent/inbox/spliced (claim)]  step/start  [user/message…]   steers taken at this boundary
- *     [assistant/attempt]  request/context?  assistant/message  tool/call…  tool/result…  step/end
+ *     request/header?  [assistant/attempt]  request/context?  assistant/message  tool/call…  tool/result…  step/end
  *   turn/end
  *
  * Invariants:
@@ -23,6 +23,9 @@
  *   later outcome for them is dropped.
  * - The harness's task list becomes one call of dsh's todo tool, which writes
  *   its own `tool/call`, `tool/result` and `todo/write`.
+ * - A `request/header` names the hidden provider and native model before a
+ *   call or a retry when they changed: dsh's log format ties every retry to
+ *   the open header's provider, and a log that breaks it no longer loads.
  * - Callers serialize writes and never write from inside a `session/event` listener.
  */
 import { randomUUID } from 'node:crypto'
@@ -222,6 +225,7 @@ export class TurnWriter {
       step = this.openStep()
       this.users(claimed)
     } else this.users(claim())
+    this.header()
     step.call = new LiveCall(this.attemptId(), this.revision, (frame) => this.deps.frame(frame), this.turn, step.step)
     for (const text of this.notices.splice(0)) this.noticeInto(step.call, text)
   }
@@ -287,6 +291,7 @@ export class TurnWriter {
 
   retry(retry: NativeRetry): void {
     const step = this.current ?? this.openStep()
+    this.header()
     step.retries.scheduled(retry)
   }
 
@@ -349,6 +354,17 @@ export class TurnWriter {
     return this.current?.tools.find((slot) => slot.native === tool && !slot.done)
   }
 
+  /** Record the route this session's calls run on when it changed, as dsh's loop does before a request. */
+  private header(): void {
+    const model = this.deps.model()
+    const current = this.deps.session.requestHeader()
+    if (current?.config.provider === this.deps.provider && current.config.model === model) return
+    this.deps.session.append('request/header', {
+      header: { config: { provider: this.deps.provider, model } },
+      reason: current === undefined ? 'initial' : 'change',
+    })
+  }
+
   private context(contextWindow: number): void {
     const model = this.deps.model()
     const previous = this.deps.session.requestContext()
@@ -394,22 +410,25 @@ export class TurnWriter {
   private async writeTools(step: StepState, todo: boolean): Promise<void> {
     for (const slot of step.tools) {
       if (slot.done || slot.callSeq !== undefined) continue
+      if (slot.todo && !todo) {
+        // Stopped before dsh's todo tool ran: the advertised call still gets its call and result.
+        slot.callSeq = this.writeCall(step, slot, TODO_TOOL)
+        this.result(slot, { status: 'interrupted' })
+        continue
+      }
       if (slot.todo) {
         slot.done = true
-        if (!todo) continue
         const block: ToolCallBlock = { type: 'tool-call', id: slot.callId, name: TODO_TOOL, arguments: slot.arguments }
         await this.deps.todo(block, { turn: this.turn, step: step.step }).catch((error: unknown) => this.deps.log(`todo list: ${String(error)}`))
         continue
       }
-      slot.callSeq = this.deps.session.append('tool/call', {
-        turn: this.turn,
-        step: step.step,
-        callId: slot.callId,
-        name: ACTIVITY_TOOL,
-        arguments: slot.arguments,
-      }).seq
+      slot.callSeq = this.writeCall(step, slot, ACTIVITY_TOOL)
       if (slot.outcome) this.result(slot, slot.outcome)
     }
+  }
+
+  private writeCall(step: StepState, slot: ToolSlot, name: string): SessionSeq {
+    return this.deps.session.append('tool/call', { turn: this.turn, step: step.step, callId: slot.callId, name, arguments: slot.arguments }).seq
   }
 
   private result(slot: ToolSlot, outcome: ActivityOutcome): void {

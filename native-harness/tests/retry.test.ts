@@ -141,7 +141,7 @@ test('a retry that comes before the previous wait has run out on this side still
   }
 })
 
-test('a request retried again after its response broke off starts a new card in the same step', async () => {
+test('a request retried again after its response broke off continues the step’s one retry chain', async () => {
   const w = await world((session, input) => {
     session.emit(
       { type: 'turn-start', turn: 't1', origin: 'user', inputIds: [input.id] },
@@ -159,9 +159,11 @@ test('a request retried again after its response broke off starts a new card in 
     w.send('hi')
     await w.idle()
     const cards = retryEvents(w.events).filter((event) => event.type === 'retry')
-    assert.equal(cards.length, 2)
-    assert.notEqual(cards[0]!.retryId, cards[1]!.retryId)
-    assert.equal(cards[0]!.step, cards[1]!.step)
+    // dsh's log format allows one chain per step and provider, numbered without gaps.
+    assert.deepEqual(cards.map((card) => [card.retryId, card.step, card.retry]), [
+      [cards[0]!.retryId, cards[0]!.step, 1],
+      [cards[0]!.retryId, cards[0]!.step, 2],
+    ])
   } finally {
     await w.close()
   }

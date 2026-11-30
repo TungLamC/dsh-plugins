@@ -99,6 +99,11 @@ export class SessionRuntime {
     await Promise.allSettled([...this.sessions.keys()].map((id) => this.close(id)))
   }
 
+  /** Remember the session a fork came from, for the first open to fork its native conversation. */
+  async forked(sessionId: string, harness: HarnessId, parentId: string): Promise<void> {
+    await this.deps.store.update(sessionId, (record) => ({ ...baseFor(record, harness), forkedFrom: parentId }))
+  }
+
   async saveRef(sessionId: string, harness: HarnessId, ref: NativeRef): Promise<void> {
     await this.deps.store.update(sessionId, (record) => ({ ...baseFor(record, harness), ref }))
   }
@@ -185,13 +190,14 @@ export class SessionRuntime {
     if (ref?.harness === harness) return { origin: { kind: 'resume', ref }, ...notice }
     if (adopted?.fork) return { origin: { kind: 'copy', ref: { harness, id: adopted.id } }, ...notice }
     const header = agent.session.header
-    if (!header.isSeeded || !header.parentSession) return { origin: { kind: 'new' } }
+    const parentSession = header.parentSession ?? (record?.harness === harness ? record.forkedFrom : undefined)
+    if (!header.isSeeded || !parentSession) return { origin: { kind: 'new' } }
     const fresh = {
       origin: { kind: 'new' } as const,
       notice: `这是新的 ${HARNESS_NAMES[harness]} 上下文，没有继承父会话的上下文。\nThis is a new ${HARNESS_NAMES[harness]} context; the parent context was not inherited.`,
     }
     const boundary = agent.session.inheritedEventCount
-    const parent = await this.deps.store.read(header.parentSession)
+    const parent = await this.deps.store.read(parentSession)
     const checkpoint = parent?.checkpoints
       .filter((candidate) => candidate.seq < boundary && candidate.cut.ref.harness === harness)
       .reduce<(typeof parent.checkpoints)[number] | undefined>(

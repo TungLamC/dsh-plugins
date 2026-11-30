@@ -55,6 +55,8 @@ export class NativeAgent {
         this.provider = PROVIDERS[deps.harness];
         if (init.model !== undefined)
             this.modelId = init.model;
+        if (init.effort !== undefined)
+            this.effort = init.effort;
         this.dispatch = agentEvents(loopCtx, this);
         this.scope = createScope(loopCtx, this);
         this.ctx = this.scope.ctx;
@@ -74,6 +76,24 @@ export class NativeAgent {
     }
     get status() {
         return this.phase.kind === 'running' ? 'running' : 'idle';
+    }
+    /** The harness that runs this session. */
+    get harness() {
+        return this.deps.harness;
+    }
+    /** The session now runs on this native model: record it for dsh's model selection. */
+    modelChanged(model, effort) {
+        if (model === this.modelId && effort === this.effort)
+            return;
+        const selection = { provider: this.provider, model, ...(effort ? { reasoningEffort: effort } : {}) };
+        this.transcript.modelSelected(selection);
+        this.modelId = model;
+        this.effort = effort;
+    }
+    /** Resolve once native events that arrived before this call are written. */
+    async caughtUp() {
+        await new Promise((resolve) => setImmediate(resolve));
+        await this.writes;
     }
     send(message, target, wakeup) {
         const turn = this.turn;
@@ -163,11 +183,7 @@ export class NativeAgent {
         }
         if (selection.model === this.modelId && selection.reasoningEffort === this.effort)
             return;
-        const picked = { provider: this.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) };
-        this.transcript.modelSelected(picked);
-        this.modelId = picked.model;
-        this.effort = picked.reasoningEffort;
-        this.deps.selectModel(this, picked);
+        this.deps.selectModel(this, { provider: this.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) });
     }
     // ---- activity ----
     setPhase(next) {

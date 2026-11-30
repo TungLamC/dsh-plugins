@@ -26,6 +26,11 @@ export interface SessionRecord {
   lastEndpoint?: string
   /** Directory the native session was last opened in. */
   cwd?: string
+  /**
+   * The dsh session this one was forked from. dsh 0.2.3 no longer records it in
+   * the header of an ordinary fork; the Agent-layer factory gets it as `parentSource`.
+   */
+  forkedFrom?: string
   checkpoints: Checkpoint[]
   /** dsh MessageIds already delivered to the native session, newest last. */
   forwarded: string[]
@@ -56,6 +61,7 @@ const recordSchema = z.object({
   adopted: z.object({ id: z.string().min(1), title: z.string(), fork: z.boolean() }).optional(),
   lastEndpoint: z.string().optional(),
   cwd: z.string().min(1).optional(),
+  forkedFrom: z.string().min(1).optional(),
   checkpoints: z
     .array(z.object({ seq: z.number().int().nonnegative(), cut: z.object({ ref, at: z.string().min(1) }) }))
     .max(CHECKPOINT_LIMIT),

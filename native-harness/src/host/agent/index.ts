@@ -13,8 +13,10 @@
  * - `cancel` interrupts the native turn and closes the dsh turn at once; the
  *   stopped native turn's remaining output is dropped, and new input waits
  *   until it has ended.
- * - `model.select` asks the harness to switch models; dsh's own picks of
- *   another provider are ignored.
+ * - `model.select` asks the host to switch the native model; the host calls
+ *   `modelChanged` once the harness took it. Picks of another provider are ignored.
+ * - `caughtUp` resolves once the native events that arrived so far are written,
+ *   so an approval can wait for the tool card it is about.
  *
  * Invariants:
  * - A dsh turn shows one native turn; a native turn nobody sent input for
@@ -60,8 +62,8 @@ export interface NativeAgentDeps {
   /** Resolve a leading `/token` against the native catalog. */
   command(agent: Agent, token: string, signal: AbortSignal): Promise<NativeCommand | undefined>
   image(block: ImageBlock): NativeImage
-  /** A dsh caller (`/model`, a model picker) chose this model for the session. */
-  selectModel(agent: Agent, selection: ModelSelection): void
+  /** A dsh caller (`/model`) chose this model; the host applies it and then calls `modelChanged`. */
+  selectModel(agent: NativeAgent, selection: ModelSelection): void
   /** The harness reported a model's context window. */
   contextWindow(model: string, window: number): void
   saveRef(agent: Agent, ref: NativeRef): Promise<void>
@@ -78,8 +80,9 @@ export interface NativeAgentDeps {
 export interface NativeAgentInit {
   /** The session's last turn number. */
   lastTurn: number
-  /** The native model the session runs, when known. */
+  /** The model the session's last `model/selection` recorded for this harness. */
   model?: string
+  effort?: ModelSelection['reasoningEffort']
   /** Input a resumed session left pending. */
   inbox?: Partial<InboxQueues>
 }
@@ -166,6 +169,7 @@ export class NativeAgent implements Agent {
     this.lifetime = lifetime
     this.provider = PROVIDERS[deps.harness]
     if (init.model !== undefined) this.modelId = init.model
+    if (init.effort !== undefined) this.effort = init.effort
     this.dispatch = agentEvents(loopCtx, this)
     this.scope = createScope(loopCtx, this)
     this.ctx = this.scope.ctx
@@ -189,6 +193,26 @@ export class NativeAgent implements Agent {
 
   get status(): AgentStatus {
     return this.phase.kind === 'running' ? 'running' : 'idle'
+  }
+
+  /** The harness that runs this session. */
+  get harness(): HarnessId {
+    return this.deps.harness
+  }
+
+  /** The session now runs on this native model: record it for dsh's model selection. */
+  modelChanged(model: string, effort?: ModelSelection['reasoningEffort']): void {
+    if (model === this.modelId && effort === this.effort) return
+    const selection: ModelSelection = { provider: this.provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
+    this.transcript.modelSelected(selection)
+    this.modelId = model
+    this.effort = effort
+  }
+
+  /** Resolve once native events that arrived before this call are written. */
+  async caughtUp(): Promise<void> {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    await this.writes
   }
 
   send(message: UserMessage, target: InboxTarget, wakeup: boolean): void {
@@ -280,11 +304,7 @@ export class NativeAgent implements Agent {
       return
     }
     if (selection.model === this.modelId && selection.reasoningEffort === this.effort) return
-    const picked: ModelSelection = { provider: this.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) }
-    this.transcript.modelSelected(picked)
-    this.modelId = picked.model
-    this.effort = picked.reasoningEffort
-    this.deps.selectModel(this, picked)
+    this.deps.selectModel(this, { provider: this.provider, model: selection.model, ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}) })
   }
 
   // ---- activity ----

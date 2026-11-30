@@ -135,3 +135,43 @@ export class NativeInbox {
         return removed;
     }
 }
+/**
+ * Pending input a stored log leaves, folded like dsh's loop folds its `inbox`
+ * projection: the two lists, and the claim of a turn that ended `interrupted`
+ * (a crash closer) before its first step, which resuming gives back.
+ */
+export function pendingInbox(events) {
+    const queues = { 'next-turn': [], 'next-step': [] };
+    let claimed = [];
+    let interrupted = [];
+    for (const event of events) {
+        if (event.type === 'agent/inbox/spliced') {
+            const splice = event.data;
+            const removed = queues[splice.target].splice(splice.start, splice.removedCount ?? 0, ...splice.inserted);
+            if (!removed.length)
+                continue;
+            if (splice.outcome !== 'canceled')
+                claimed = [...claimed, ...removed];
+            else {
+                const gone = new Set(removed.map((message) => message.id));
+                for (const message of splice.inserted)
+                    gone.delete(message.id);
+                claimed = claimed.filter((message) => !gone.has(message.id));
+                interrupted = interrupted.filter((message) => !gone.has(message.id));
+            }
+        }
+        else if (event.type === 'step/start')
+            claimed = [];
+        else if (event.type === 'turn/end') {
+            const reason = event.data.reason;
+            interrupted = reason.kind === 'interrupted' ? claimed : [];
+            claimed = [];
+        }
+        else if (event.type === 'session/end-seed' && event.data.inherited) {
+            // A fork inherits its parent's queue, never a claim the parent's turn left unopened.
+            claimed = [];
+            interrupted = [];
+        }
+    }
+    return { ...queues, interrupted };
+}

@@ -63,6 +63,7 @@ test('one native turn with a tool is one dsh turn: a step per call, each with it
       'inbox next-turn -1',
       'step/start 1.1',
       'user user "list files"',
+      'request/header',
       'request/context 200000',
       'assistant 1.1 [reasoning, "before", call:native_activity]',
       'tool/call 1.1 native_activity',
@@ -411,6 +412,28 @@ test("the harness's task list lands in dsh's todo list through dsh's todo tool, 
       'step/start 1.2',
       'step/end 1.2',
     ])
+  } finally {
+    await w.close()
+  }
+})
+
+test('a stop mid-call keeps the streamed text and drops the todo call that never ran; the log reads back', async () => {
+  const w = await agentWorld((session, input) => {
+    session.onInterrupt = () => setTimeout(() => session.emit({ type: 'turn-end', turn: 't1', outcome: 'interrupted' }), 5)
+    session.emit(
+      { type: 'turn-start', turn: 't1', origin: 'user', inputIds: [input.id] },
+      { type: 'call-start', call: 'c1' },
+      { type: 'todos', id: 'todo-1', todos: [{ content: 'Read the code', status: 'in_progress' }] },
+      { type: 'delta', call: 'c1', block: 'text', key: 'm', text: 'working' },
+    )
+  })
+  try {
+    w.send('go')
+    await settle()
+    w.agent.cancel({ kind: 'user' }, { keepInbox: true })
+    await w.idle()
+    assert.deepEqual(shape(w.events).slice(-3), ['assistant 1.1 ["working"] interrupted', 'step/end 1.1', 'turn/end 1 aborted user'])
+    assert.ok(!w.events.some((event) => event.type === 'todo/write'))
   } finally {
     await w.close()
   }
@@ -788,7 +811,8 @@ test('a native tool still open when the next call starts is settled as unknown, 
   try {
     w.send('serve')
     await w.idle()
-    assert.deepEqual(shape(w.events).slice(5, 12), [
+    assert.deepEqual(shape(w.events).slice(5, 13), [
+      'request/header',
       'assistant 1.1 [call:native_activity]',
       'tool/call 1.1 native_activity',
       'tool/result 1.1 unknown',
@@ -1005,7 +1029,7 @@ test('a retry that comes before the previous wait has run out still marks that o
   }
 })
 
-test('a request retried after its response broke off is a failed attempt and a new card in the same step', async () => {
+test('a request retried after its response broke off is a failed attempt, and its retries continue the step’s one chain', async () => {
   const w = await agentWorld((session, input) =>
     session.emit(
       { type: 'turn-start', turn: 't1', origin: 'user', inputIds: [input.id] },
@@ -1023,9 +1047,11 @@ test('a request retried after its response broke off is a failed attempt and a n
     w.send('hi')
     await w.idle()
     const cards = retryEvents(w.events).filter((event) => event.type === 'retry')
-    assert.equal(cards.length, 2)
-    assert.notEqual(cards[0]!.retryId, cards[1]!.retryId)
-    assert.equal(cards[0]!.step, cards[1]!.step)
+    // dsh's log format allows one chain per step and provider, numbered without gaps.
+    assert.deepEqual(cards.map((card) => [card.retryId, card.step, card.retry]), [
+      [cards[0]!.retryId, 1, 1],
+      [cards[0]!.retryId, 1, 2],
+    ])
     assert.deepEqual(texts(w.events), ['hello'])
     assert.deepEqual(shape(w.events).filter((line) => /^(attempt|assistant|step)/.test(line)), ['step/start 1.1', 'attempt 1.1', 'assistant 1.1 ["hello"]', 'step/end 1.1'])
   } finally {

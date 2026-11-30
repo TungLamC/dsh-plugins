@@ -17,6 +17,7 @@ const recordSchema = z.object({
     adopted: z.object({ id: z.string().min(1), title: z.string(), fork: z.boolean() }).optional(),
     lastEndpoint: z.string().optional(),
     cwd: z.string().min(1).optional(),
+    forkedFrom: z.string().min(1).optional(),
     checkpoints: z
         .array(z.object({ seq: z.number().int().nonnegative(), cut: z.object({ ref, at: z.string().min(1) }) }))
         .max(CHECKPOINT_LIMIT),

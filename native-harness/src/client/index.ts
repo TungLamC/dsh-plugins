@@ -30,6 +30,8 @@ import { SessionMark } from './SessionMark.tsx'
 import type { TeamPort } from './TeamToggle.tsx'
 import { TerminalResume } from './TerminalResume.tsx'
 import { createViews } from './views.ts'
+import { createModes } from './modes.ts'
+import { ModeSeat } from './ModeSeat.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -152,6 +154,16 @@ export async function apply(ctx: Context): Promise<void> {
     ctx.slots.register({ name: 'tool.call.toolview', key: ACTIVITY_TOOL, locale: NS }, ActivityView),
   )
   await ctx.remote.$mount(REMOTE)
+  // The new-session mode chip: a pick of another engine opens a session created with that mode.
+  ctx.inject(['uiWorkspace', 'remote.agentPresets'], (scope) => {
+    const modes = createModes(scope, (agentPreset) => scope.uiWorkspace.startSession(undefined, { agentPreset }))
+    scope.slots.inject('conversation.hero.agentPreset', () =>
+      scope.slots.register(
+        { name: 'conversation.hero.agentPreset', priority: -10, locale: NS, inject: () => ({ modes }) },
+        ModeSeat as never,
+      ),
+    )
+  })
   ctx.inject(['remote.nativeHarness', 'remote.permissionPresets', 'remote.session'], (child) => {
     const actions = nativeActions(child.remote.nativeHarness)
     const harnessOf = (sessionId: string) =>

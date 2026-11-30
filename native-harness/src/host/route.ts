@@ -32,6 +32,8 @@ export interface RouteDeps {
   model(agent: Agent, harness: HarnessId): Promise<string>
   /** The model of a session nothing is known about yet. */
   fallback(harness: HarnessId): string
+  /** Sessions a NativeAgent drives keep their own model selection; Route leaves them alone. */
+  driven?(agent: Agent): boolean
 }
 
 export interface Route {
@@ -73,12 +75,23 @@ export function installRoute(ctx: Context, deps: RouteDeps): Route {
     agent.model.select(target)
   }
 
+  const driven = (agent: Agent) => deps.driven?.(agent) === true
+
   // New sessions carry their preset in the header and announce nothing else.
   ctx.on(
     'agent/created',
     ({ agent }) => {
+      if (driven(agent)) return
       const harness = deps.harnessOf(agent)
-      if (!harness) return
+      if (!harness) {
+        // A dsh agent that took over a blank native session must not keep its hidden route.
+        try {
+          restore(agent)
+        } catch (error) {
+          ctx.logger.warn(`native-harness: restoring ${agent.id}'s model on creation failed: ${String(error)}`)
+        }
+        return
+      }
       // A failing listener would fail the session's creation; the input-time routing still covers it.
       try {
         ensure(agent, harness)
@@ -106,7 +119,7 @@ export function installRoute(ctx: Context, deps: RouteDeps): Route {
         // dsh's preset picker on a blank session; the event's preset is the one it now runs.
         const agent = deps.agent(session.id)
         const harness = harnessOfPreset(event.data.agentPreset)
-        if (agent) queueMicrotask(() => (harness ? ensure(agent, harness) : restore(agent)))
+        if (agent && !driven(agent)) queueMicrotask(() => (harness ? ensure(agent, harness) : restore(agent)))
         return
       }
       if (event.type !== 'model/selection') return

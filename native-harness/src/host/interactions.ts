@@ -21,6 +21,8 @@ export interface InteractionDeps {
   approval: ApprovalService
   questions: UserQuestionService
   callIdOf(tool: string): string
+  /** Resolves once the session shows the tool an approval is about. */
+  ready?(): Promise<void>
 }
 
 export function dshInteractions(deps: InteractionDeps): Interactions {
@@ -61,6 +63,7 @@ export function dshInteractions(deps: InteractionDeps): Interactions {
       // dsh's panel answers by itself under a "never ask" policy; native approvals must always reach the user.
       const policy = deps.approval.overrideOf(agent.session) ?? deps.approval.config?.policy ?? 'ask'
       if (policy !== 'ask' || request.choices?.length || request.allowOnce === false) return askApproval(request, signal)
+      await deps.ready?.()
       try {
         const outcome = await deps.approval.request({
           agent,
