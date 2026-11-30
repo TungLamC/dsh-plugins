@@ -6,7 +6,7 @@
  * One dsh turn as it is written:
  *
  *   turn/start
- *   [agent/inbox/spliced (claim)]  step/start  user/message…   the input that opens the turn
+ *   [agent/inbox/spliced (claim)]  step/start  [system/message]  user/message…   the input that opens the turn
  *   one dsh step per native main-loop call:
  *     [agent/inbox/spliced (claim)]  step/start  [user/message…]   steers taken at this boundary
  *     request/header?  [assistant/attempt]  request/context?  assistant/message  tool/call…  tool/result…  step/end
@@ -26,6 +26,9 @@
  * - A `request/header` names the hidden provider and native model before a
  *   call or a retry when they changed: dsh's log format ties every retry to
  *   the open header's provider, and a log that breaks it no longer loads.
+ * - The first step of a session with an empty surface reserves the system head
+ *   (an empty `system/message`) the way dsh's loop does, so the session can be
+ *   continued on dsh's loop later.
  * - Callers serialize writes and never write from inside a `session/event` listener.
  */
 import { randomUUID } from 'node:crypto'
@@ -34,6 +37,7 @@ import {
   AssistantStreamAccumulator,
   BlockAssembler,
   createAssistantMessage,
+  createMessage,
   createToolResultMessage,
   ToolCallId,
   type AssistantStreamRecord,
@@ -326,6 +330,13 @@ export class TurnWriter {
   private openStep(): StepState {
     const step = ++this.steps
     this.deps.session.append('step/start', { turn: this.turn, step })
+    if (this.deps.session.surface.nodes.length === 0) {
+      // dsh's loop reserves the first surface node for system instructions, even
+      // empty ones, and later system messages need that head: without it a session
+      // continued on dsh's loop no longer loads.
+      const message = createMessage({ role: 'system', content: [], source: { kind: 'system-prompt', sections: [] } })
+      this.deps.session.append('system/message', { turn: this.turn, step, message }, { surfaceOp: 'append' })
+    }
     const state: StepState = {
       step,
       called: false,

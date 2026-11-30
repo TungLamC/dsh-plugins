@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { FakeScript } from '../src/host/harness/fake.ts'
 import type { NativeEvent, NativeRetry } from '../src/host/harness/types.ts'
@@ -62,6 +62,7 @@ test('one native turn with a tool is one dsh turn: a step per call, each with it
       'turn/start 1',
       'inbox next-turn -1',
       'step/start 1.1',
+      'system/message',
       'user user "list files"',
       'request/header',
       'request/context 200000',
@@ -106,6 +107,35 @@ test('live frames stream each call and end on the committed assistant event', as
     assert.deepEqual(end.type === 'end' && end.outcome, { kind: 'committed', eventType: 'assistant/message', seq: message.seq })
     const revisions = w.frames.map((frame) => frame.revision)
     assert.deepEqual(revisions, [...revisions].sort((a, b) => a - b))
+  } finally {
+    await w.close()
+  }
+})
+
+test('the first step reserves the system head, so dsh’s loop can continue the session', async () => {
+  const w = await agentWorld(reply())
+  try {
+    w.send('one')
+    await w.idle()
+    w.send('two')
+    await w.idle()
+    const session = w.agent.session
+    const head = w.events.find((event) => event.seq === session.surface.nodes[0])
+    assert.equal(head?.type, 'system/message')
+    assert.deepEqual(head?.type === 'system/message' && head.data.message.content, [])
+    assert.equal(w.events.filter((event) => event.type === 'system/message').length, 1)
+    assert.deepEqual(shape(w.events).slice(2, 6), ['inbox next-turn -1', 'step/start 1.1', 'system/message', 'user user "one"'])
+    // dsh's loop taking the session over admits its instructions after the head; close() reads the log back.
+    session.append('turn/start', { turn: 3 })
+    session.append('step/start', { turn: 3, step: 1 })
+    const instructions = createMessage({
+      role: 'system',
+      content: [{ type: 'text', text: 'You are dsh.' }],
+      source: { kind: 'system-prompt', reset: true, complete: true, sections: [{ name: 'persona', state: 'active', order: 0, contentIndex: 0 }] },
+    })
+    session.append('system/message', { turn: 3, step: 1, message: instructions }, { surfaceOp: 'append' })
+    session.append('step/end', { turn: 3, step: 1 })
+    session.append('turn/end', { turn: 3, reason: { kind: 'completed' } })
   } finally {
     await w.close()
   }
@@ -162,6 +192,7 @@ test('input that is only a dsh notice is recorded without reaching the harness',
       'turn/start 1',
       'inbox next-turn -1',
       'step/start 1.1',
+      'system/message',
       'user permission-notice "permission changed"',
       'step/end 1.1',
       'turn/end 1 completed',
@@ -811,7 +842,7 @@ test('a native tool still open when the next call starts is settled as unknown, 
   try {
     w.send('serve')
     await w.idle()
-    assert.deepEqual(shape(w.events).slice(5, 13), [
+    assert.deepEqual(shape(w.events).slice(6, 14), [
       'request/header',
       'assistant 1.1 [call:native_activity]',
       'tool/call 1.1 native_activity',
