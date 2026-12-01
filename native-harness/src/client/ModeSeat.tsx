@@ -4,9 +4,10 @@
  *
  * The chip shows the engine that will run the task: dsh's own mark for its
  * modes, the harness brand for Claude Code, Codex and Antigravity. The menu
- * groups the modes by engine; on a blank session, a mode of the other engine
- * is tagged "new session", because picking it opens a session created with
- * that mode rather than switching this one (see `modes.ts`).
+ * groups the modes by engine. dsh's modes carry dsh's own descriptions; the
+ * harnesses carry this plugin's short ones. On a blank session, picking a mode
+ * of the other engine opens a session created with that mode rather than
+ * switching this one (see `modes.ts`); only the row's tooltip says so.
  *
  * ↑/↓ move, Enter picks, Escape closes; a click outside closes.
  *
@@ -24,14 +25,16 @@ import {
   IconChevronDownOutlineRegular,
   MenuGroup,
   MenuSurface,
+  observeStickyMenuGroups,
   StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { UseSessionRetainInfo, UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
 /** dsh's session-optional selector hook: undefined while no session is current. */
 type MaybeSelector = <S>(select: (snapshot: unknown) => S) => S | undefined
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { HarnessId } from '../shared/types.ts'
 import { BrandIcon } from './BrandIcon.tsx'
-import type { Translate } from './locales.ts'
+import type { LocaleKey, Translate } from './locales.ts'
 import { sameKind, type ModeOption, type Modes } from './modes.ts'
 import './mode.css'
 
@@ -42,6 +45,13 @@ interface ModeSeatProps {
   useSessionRetainInfo: UseSessionRetainInfo
   modes: Modes
   t: Translate
+}
+
+/** A harness's row says in one line what it runs on; the preset's own description is long and English only. */
+const HARNESS_DESCRIPTION: Record<HarnessId, LocaleKey> = {
+  'claude-code': 'modeDescriptionClaude',
+  codex: 'modeDescriptionCodex',
+  antigravity: 'modeDescriptionAntigravity',
 }
 
 function ModeIcon({ option, size = 16 }: { option: ModeOption | undefined; size?: number }) {
@@ -66,6 +76,7 @@ export function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainI
   const [highlighted, setHighlighted] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const id = useId()
   const anchorName = `--nh-mode-${id.replaceAll(':', '')}`
@@ -101,8 +112,12 @@ export function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainI
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [open, flat, current])
   useEffect(() => {
-    if (open) menu.current?.querySelector<HTMLElement>('[data-highlighted]')?.scrollIntoView({ block: 'nearest' })
+    if (open) list.current?.querySelector<HTMLElement>('[data-highlighted]')?.scrollIntoView({ block: 'nearest' })
   }, [open, highlighted])
+  // A group heading sticks to the top while its rows scroll under it; dsh paints it only once observed.
+  useEffect(() => {
+    if (open && list.current) return observeStickyMenuGroups(list.current)
+  }, [open, groups])
 
   if (!main || state.options.length === 0) return null
 
@@ -180,54 +195,44 @@ export function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainI
       )}
       {open &&
         createPortal(
-          <MenuSurface
-            ref={menu}
-            id={`${id}-menu`}
-            className="nh-mode-menu"
-            role="menu"
-            aria-label={t('modeMenu')}
-            style={{ positionAnchor: anchorName }}
-            onKeyDown={onKeyDown}
-          >
-            {groups.map((group) => (
-              <MenuGroup key={group.key} label={group.label}>
-                {group.options.map((option) => {
-                  const index = flat.indexOf(option)
-                  const checked = option.id === current
-                  // On a blank session, the other engine's modes open a new session.
-                  const opensNew = sessionId !== undefined && blank && !checked && !sameKind(option.id, current)
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={checked}
-                      className="nh-mode-option"
-                      data-highlighted={index === highlighted ? '' : undefined}
-                      tabIndex={-1}
-                      onMouseMove={() => index !== highlighted && setHighlighted(index)}
-                      onClick={() => void pick(option)}
-                    >
-                      <span className={`nh-brand nh-mode-option-icon${option.harness ? ' is-native' : ''}`}>
-                        <ModeIcon option={option} size={18} />
-                      </span>
-                      <span className="nh-mode-option-text">
-                        <span className="nh-mode-option-name">
-                          {option.name}
-                          {opensNew && (
-                            <span className="nh-mode-option-tag" title={t('modeNewSessionHint')}>
-                              {t('modeNewSession')}
-                            </span>
-                          )}
+          <MenuSurface ref={menu} className="nh-mode-menu" style={{ positionAnchor: anchorName }} onKeyDown={onKeyDown}>
+            {/* The surface keeps its material still; only this list scrolls. */}
+            <div ref={list} id={`${id}-menu`} className="nh-mode-list" role="menu" aria-label={t('modeMenu')}>
+              {groups.map((group) => (
+                <MenuGroup key={group.key} label={group.label}>
+                  {group.options.map((option) => {
+                    const index = flat.indexOf(option)
+                    const checked = option.id === current
+                    // On a blank session, the other engine's modes open a new session.
+                    const opensNew = sessionId !== undefined && blank && !checked && !sameKind(option.id, current)
+                    const description = option.harness ? t(HARNESS_DESCRIPTION[option.harness]) : option.description
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        className="nh-mode-option"
+                        title={opensNew ? t('modeNewSessionHint') : undefined}
+                        data-highlighted={index === highlighted ? '' : undefined}
+                        tabIndex={-1}
+                        onMouseMove={() => index !== highlighted && setHighlighted(index)}
+                        onClick={() => void pick(option)}
+                      >
+                        <span className={`nh-brand nh-mode-option-icon${option.harness ? ' is-native' : ''}`}>
+                          <ModeIcon option={option} size={16} />
                         </span>
-                        {option.description && <span className="nh-mode-option-description">{option.description}</span>}
-                      </span>
-                      <span className="nh-picker-check">{checked && <IconCheckOutlineRegular />}</span>
-                    </button>
-                  )
-                })}
-              </MenuGroup>
-            ))}
+                        <span className="nh-mode-option-text">
+                          <span className="nh-mode-option-name">{option.name}</span>
+                          {description && <span className="nh-mode-option-description">{description}</span>}
+                        </span>
+                        <span className="nh-picker-check">{checked && <IconCheckOutlineRegular />}</span>
+                      </button>
+                    )
+                  })}
+                </MenuGroup>
+              ))}
+            </div>
           </MenuSurface>,
           document.body,
         )}

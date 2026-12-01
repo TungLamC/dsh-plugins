@@ -247,8 +247,9 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ## 4. Client
 
-- **ModeSeat**（`ModeSeat.tsx`、`modes.ts`、`mode.css`）：用 priority −10 替换新会话页的预设选择器（single slot `conversation.hero.agentPreset`）。按钮显示运行这个模式的引擎：dsh 自己的模式用 dsh 标志，原生模式用品牌图标。菜单分「DeepSeek Harness」和「本地 harness」两组，每项是图标块、名称和说明；内置预设的名称和说明用 dsh 自己的文案，PTC、Minimal 跟着开发者工具开关显示。上下键移动，Enter 选择，Esc 关闭。
-  - 同一种引擎的模式（dsh 的几个模式之间）调 `agentPresets.select` 原地切。另一种引擎的模式标「新会话」，选它调 `uiWorkspace.startSession(undefined, { agentPreset })`，开出的会话一创建就是那个模式（dsh 前端只复用同预设的空会话）。还没有会话时先暂存，会话出现后再应用。
+- **ModeSeat**（`ModeSeat.tsx`、`modes.ts`、`mode.css`）：用 priority −10 替换新会话页的预设选择器（single slot `conversation.hero.agentPreset`）。按钮显示运行这个模式的引擎：dsh 自己的模式用 dsh 标志，原生模式用品牌图标。菜单分「DeepSeek Harness」和「本地 harness」两组，每项是图标块、名称和说明（最多两行）；内置预设的名称和说明用 dsh 自己的文案，PTC、Minimal 跟着开发者工具开关显示；原生预设的说明用插件自己的一行文案（`modeDescription*`），不用预设配置里只有英文的长说明。上下键移动，Enter 选择，Esc 关闭。
+  - 滚动的是菜单里的列表，不是 MenuSurface 本身：MenuSurface 的底色和模糊画在一个只盖住外壳首屏的层上，外壳自己滚动时这层会跟着滚走，底部露出没有底色的一截。分组标题吸顶，靠 `observeStickyMenuGroups` 画底色。
+  - 同一种引擎的模式（dsh 的几个模式之间）调 `agentPresets.select` 原地切。选另一种引擎的模式调 `uiWorkspace.startSession(undefined, { agentPreset })`，开出的会话一创建就是那个模式（dsh 前端只复用同预设的空会话）；菜单里不另加标记，只在这一项的悬停提示里说明会开新会话。还没有会话时先暂存，会话出现后再应用。
   - dsh 自己的「新会话」按钮和快捷键会复用另一种引擎的空会话再切到默认预设，工厂只能销毁重建（3.7）。按钮下面这时浮出提示和刷新按钮，刷新后会话可用。
 - **ModelSeat / PermissionSeat**：用 priority −10 替换 single slot。
   - harness 会话读写插件 RPC，显示生效设置，没有"默认"行或"默认"推理等级。

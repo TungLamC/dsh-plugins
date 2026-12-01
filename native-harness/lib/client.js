@@ -495,8 +495,10 @@ const en = {
 	modeMenu: "Agent mode",
 	modeGroupDsh: "DeepSeek Harness",
 	modeGroupNative: "Local harnesses",
-	modeNewSession: "New session",
 	modeNewSessionHint: "Runs on another engine, so it opens a new session; this blank one stays for later.",
+	modeDescriptionClaude: "Your local Claude Code, with its own tools",
+	modeDescriptionCodex: "Your local Codex, with its own tools",
+	modeDescriptionAntigravity: "Your local Antigravity CLI, with its own tools",
 	modeFailed: "Could not switch to {name}: {reason}",
 	engineReplaced: "This session moved to another engine. Reload the page to continue here.",
 	reload: "Reload"
@@ -620,8 +622,10 @@ const zh = {
 	modeMenu: "Agent 模式",
 	modeGroupDsh: "DeepSeek Harness",
 	modeGroupNative: "本机 Harness",
-	modeNewSession: "新会话",
 	modeNewSessionHint: "换了引擎，会开一个新会话；这个空白会话留着下次用。",
+	modeDescriptionClaude: "本机 Claude Code，用它自己的工具、权限和会话",
+	modeDescriptionCodex: "本机 Codex，用它自己的工具、权限和会话",
+	modeDescriptionAntigravity: "本机 Antigravity，用它自己的工具、权限和会话",
 	modeFailed: "切换到 {name} 失败：{reason}",
 	engineReplaced: "这个会话换了引擎，刷新页面后继续。",
 	reload: "刷新"
@@ -2769,7 +2773,7 @@ if (typeof document !== "undefined" && document.querySelector(`style[data-plugin
 	const style = document.createElement("style");
 	style.dataset.plugin = "dsh-native-harness";
 	style.dataset.pluginCss = tag;
-	style.textContent = ".nh-mode{min-width:54px;max-width:100%;display:inline-flex;position:relative}.nh-mode-trigger{border-radius:var(--dsw-radius-sm);min-width:0;max-width:min(100%,260px);min-height:28px;color:var(--dsw-alias-label-primary);white-space:nowrap;cursor:pointer;background:0 0;border:none;outline:none;align-items:center;gap:6px;padding:0 8px 0 6px;font-size:13px;font-weight:500;line-height:20px;transition:background-color .12s;display:inline-flex}.nh-mode-trigger[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover)}@media (hover:hover){.nh-mode-trigger:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}}.nh-mode-trigger:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}.nh-mode-trigger:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}.nh-mode-trigger-icon{border-radius:5px;width:18px;height:18px}.nh-mode-trigger-label{text-overflow:ellipsis;min-width:0;overflow:hidden}.nh-mode-error{z-index:1;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:max-content;max-width:min(420px,80vw);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-state-error-primary);white-space:normal;padding:4px 8px;font-size:12px;line-height:18px;position:absolute;top:calc(100% + 4px);left:0}.nh-mode-menu{box-sizing:border-box;position-area:block-end span-inline-end;position-try-fallbacks:flip-block;position-try-order:most-block-size;z-index:1100;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:min(380px,100vw - 24px);max-height:min(520px,100% - 12px);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);border:0;flex-direction:column;margin:6px 0;padding:6px;animation:.12s ease-out nh-mode-menu-in;display:flex;position:fixed;overflow-y:auto}@keyframes nh-mode-menu-in{0%{opacity:0;transform:translateY(-4px)}}@media (prefers-reduced-motion:reduce){.nh-mode-menu{animation:none}}.nh-mode-option{box-sizing:border-box;border-radius:var(--dsw-radius-md);width:100%;min-height:48px;color:inherit;text-align:left;cursor:pointer;background:0 0;border:none;outline:none;grid-template-columns:32px minmax(0,1fr) 14px;align-items:center;column-gap:10px;padding:7px 8px;display:grid}.nh-mode-option[data-highlighted]{background:var(--dsw-alias-interactive-bg-hover)}.nh-mode-option-icon{background:var(--dsw-alias-bg-layer-2);width:32px;height:32px;color:var(--dsw-alias-label-primary);border-radius:9px;transition:background-color .12s}.nh-mode-option[data-highlighted] .nh-mode-option-icon,.nh-mode-option[aria-checked=true] .nh-mode-option-icon{background:var(--dsw-alias-bg-layer-3)}.nh-mode-option-text{flex-direction:column;gap:2px;min-width:0;display:flex}.nh-mode-option-name{min-width:0;color:var(--dsw-alias-label-primary);align-items:center;gap:6px;font-size:13px;font-weight:500;line-height:18px;display:flex}.nh-mode-option-description{-webkit-line-clamp:2;color:var(--dsw-alias-label-tertiary);-webkit-box-orient:vertical;font-size:12px;line-height:17px;display:-webkit-box;overflow:hidden}.nh-mode-option-tag{border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);border-radius:999px;flex:none;padding:0 6px;font-size:11px;font-weight:400;line-height:16px}.nh-mode-note{z-index:1;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:max-content;max-width:min(460px,80vw);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-secondary);white-space:normal;align-items:center;gap:10px;padding:6px 6px 6px 10px;font-size:12px;font-weight:400;line-height:18px;display:flex;position:absolute;top:calc(100% + 6px);left:0}.nh-mode-note button{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);cursor:pointer;flex:none;padding:2px 10px;font-size:12px;line-height:18px}.nh-mode-note button:hover{background:var(--dsw-alias-interactive-bg-hover)}";
+	style.textContent = ".nh-mode{min-width:54px;max-width:100%;display:inline-flex;position:relative}.nh-mode-trigger{border-radius:var(--dsw-radius-sm);min-width:0;max-width:min(100%,260px);min-height:28px;color:var(--dsw-alias-label-primary);white-space:nowrap;cursor:pointer;background:0 0;border:none;outline:none;align-items:center;gap:6px;padding:0 8px 0 6px;font-size:13px;font-weight:500;line-height:20px;transition:background-color .12s;display:inline-flex}.nh-mode-trigger[aria-expanded=true]{background:var(--dsw-alias-interactive-bg-hover)}@media (hover:hover){.nh-mode-trigger:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}}.nh-mode-trigger:focus-visible{box-shadow:0 0 0 2px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}.nh-mode-trigger:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}.nh-mode-trigger-icon{border-radius:5px;width:18px;height:18px}.nh-mode-trigger-label{text-overflow:ellipsis;min-width:0;overflow:hidden}.nh-mode-error{z-index:1;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:max-content;max-width:min(420px,80vw);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-state-error-primary);white-space:normal;padding:4px 8px;font-size:12px;line-height:18px;position:absolute;top:calc(100% + 4px);left:0}.nh-mode-menu{box-sizing:border-box;position-area:block-end span-inline-end;position-try-fallbacks:flip-block;position-try-order:most-block-size;z-index:1100;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:min(380px,100vw - 24px);max-height:min(520px,100% - 12px);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);border:0;flex-direction:column;margin:6px 0;padding:4px;animation:.12s ease-out nh-mode-menu-in;display:flex;position:fixed;overflow:hidden}@keyframes nh-mode-menu-in{0%{opacity:0;transform:translateY(-4px)}}@media (prefers-reduced-motion:reduce){.nh-mode-menu{animation:none}}.nh-mode-list{min-height:0;scroll-padding-top:22px;overflow:hidden auto}.nh-mode-option{box-sizing:border-box;border-radius:var(--dsw-radius-md);width:100%;min-height:40px;color:inherit;text-align:left;cursor:pointer;background:0 0;border:none;outline:none;grid-template-columns:28px minmax(0,1fr) 14px;align-items:center;column-gap:9px;padding:5px 7px;display:grid}.nh-mode-option[data-highlighted]{background:var(--dsw-alias-interactive-bg-hover)}.nh-mode-option-icon{background:var(--dsw-alias-bg-layer-2);width:28px;height:28px;color:var(--dsw-alias-label-primary);border-radius:8px;transition:background-color .12s}.nh-mode-option[data-highlighted] .nh-mode-option-icon,.nh-mode-option[aria-checked=true] .nh-mode-option-icon{background:var(--dsw-alias-bg-layer-3)}.nh-mode-option-text{flex-direction:column;gap:1px;min-width:0;display:flex}.nh-mode-option-name{text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:18px;overflow:hidden}.nh-mode-option-description{-webkit-line-clamp:2;color:var(--dsw-alias-label-tertiary);-webkit-box-orient:vertical;font-size:12px;line-height:16px;display:-webkit-box;overflow:hidden}.nh-mode-note{z-index:1;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1);--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);width:max-content;max-width:min(460px,80vw);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-secondary);white-space:normal;align-items:center;gap:10px;padding:6px 6px 6px 10px;font-size:12px;font-weight:400;line-height:18px;display:flex;position:absolute;top:calc(100% + 6px);left:0}.nh-mode-note button{border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);cursor:pointer;flex:none;padding:2px 10px;font-size:12px;line-height:18px}.nh-mode-note button:hover{background:var(--dsw-alias-interactive-bg-hover)}";
 	document.head.appendChild(style);
 }
 
@@ -2780,9 +2784,10 @@ if (typeof document !== "undefined" && document.querySelector(`style[data-plugin
 *
 * The chip shows the engine that will run the task: dsh's own mark for its
 * modes, the harness brand for Claude Code, Codex and Antigravity. The menu
-* groups the modes by engine; on a blank session, a mode of the other engine
-* is tagged "new session", because picking it opens a session created with
-* that mode rather than switching this one (see `modes.ts`).
+* groups the modes by engine. dsh's modes carry dsh's own descriptions; the
+* harnesses carry this plugin's short ones. On a blank session, picking a mode
+* of the other engine opens a session created with that mode rather than
+* switching this one (see `modes.ts`); only the row's tooltip says so.
 *
 * ↑/↓ move, Enter picks, Escape closes; a click outside closes.
 *
@@ -2791,6 +2796,12 @@ if (typeof document !== "undefined" && document.querySelector(`style[data-plugin
 * the page keeps it flagged as removed. Under the chip a note then says to
 * reload, the only way back to a working composer.
 */
+/** A harness's row says in one line what it runs on; the preset's own description is long and English only. */
+const HARNESS_DESCRIPTION = {
+	"claude-code": "modeDescriptionClaude",
+	codex: "modeDescriptionCodex",
+	antigravity: "modeDescriptionAntigravity"
+};
 function ModeIcon({ option, size = 16 }) {
 	return option?.harness ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(BrandIcon, {
 		harness: option.harness,
@@ -2814,6 +2825,7 @@ function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainInfo, mo
 	const [highlighted, setHighlighted] = (0, react.useState)(0);
 	const root = (0, react.useRef)(null);
 	const menu = (0, react.useRef)(null);
+	const list = (0, react.useRef)(null);
 	const trigger = (0, react.useRef)(null);
 	const id = (0, react.useId)();
 	const anchorName = `--nh-mode-${id.replaceAll(":", "")}`;
@@ -2853,8 +2865,11 @@ function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainInfo, mo
 		current
 	]);
 	(0, react.useEffect)(() => {
-		if (open) menu.current?.querySelector("[data-highlighted]")?.scrollIntoView({ block: "nearest" });
+		if (open) list.current?.querySelector("[data-highlighted]")?.scrollIntoView({ block: "nearest" });
 	}, [open, highlighted]);
+	(0, react.useEffect)(() => {
+		if (open && list.current) return (0, _deepseek_ai_dsh_client_ui_primitives.observeStickyMenuGroups)(list.current);
+	}, [open, groups]);
 	if (!main || state.options.length === 0) return null;
 	const pick = async (option) => {
 		setOpen(false);
@@ -2940,57 +2955,59 @@ function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainInfo, mo
 			}),
 			open && (0, react_dom.createPortal)(/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuSurface, {
 				ref: menu,
-				id: `${id}-menu`,
 				className: "nh-mode-menu",
-				role: "menu",
-				"aria-label": t("modeMenu"),
 				style: { positionAnchor: anchorName },
 				onKeyDown,
-				children: groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuGroup, {
-					label: group.label,
-					children: group.options.map((option) => {
-						const index = flat.indexOf(option);
-						const checked = option.id === current;
-						const opensNew = sessionId !== void 0 && blank && !checked && !sameKind(option.id, current);
-						return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
-							type: "button",
-							role: "menuitemradio",
-							"aria-checked": checked,
-							className: "nh-mode-option",
-							"data-highlighted": index === highlighted ? "" : void 0,
-							tabIndex: -1,
-							onMouseMove: () => index !== highlighted && setHighlighted(index),
-							onClick: () => void pick(option),
-							children: [
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-									className: `nh-brand nh-mode-option-icon${option.harness ? " is-native" : ""}`,
-									children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ModeIcon, {
-										option,
-										size: 18
-									})
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-									className: "nh-mode-option-text",
-									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
-										className: "nh-mode-option-name",
-										children: [option.name, opensNew && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-											className: "nh-mode-option-tag",
-											title: t("modeNewSessionHint"),
-											children: t("modeNewSession")
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					ref: list,
+					id: `${id}-menu`,
+					className: "nh-mode-list",
+					role: "menu",
+					"aria-label": t("modeMenu"),
+					children: groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuGroup, {
+						label: group.label,
+						children: group.options.map((option) => {
+							const index = flat.indexOf(option);
+							const checked = option.id === current;
+							const opensNew = sessionId !== void 0 && blank && !checked && !sameKind(option.id, current);
+							const description = option.harness ? t(HARNESS_DESCRIPTION[option.harness]) : option.description;
+							return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+								type: "button",
+								role: "menuitemradio",
+								"aria-checked": checked,
+								className: "nh-mode-option",
+								title: opensNew ? t("modeNewSessionHint") : void 0,
+								"data-highlighted": index === highlighted ? "" : void 0,
+								tabIndex: -1,
+								onMouseMove: () => index !== highlighted && setHighlighted(index),
+								onClick: () => void pick(option),
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: `nh-brand nh-mode-option-icon${option.harness ? " is-native" : ""}`,
+										children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ModeIcon, {
+											option,
+											size: 16
+										})
+									}),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+										className: "nh-mode-option-text",
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: "nh-mode-option-name",
+											children: option.name
+										}), description && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: "nh-mode-option-description",
+											children: description
 										})]
-									}), option.description && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: "nh-mode-option-description",
-										children: option.description
-									})]
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-									className: "nh-picker-check",
-									children: checked && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCheckOutlineRegular, {})
-								})
-							]
-						}, option.id);
-					})
-				}, group.key))
+									}),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: "nh-picker-check",
+										children: checked && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCheckOutlineRegular, {})
+									})
+								]
+							}, option.id);
+						})
+					}, group.key))
+				})
 			}), document.body)
 		]
 	});
