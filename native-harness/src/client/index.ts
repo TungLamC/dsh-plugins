@@ -30,6 +30,7 @@ import { SessionMark } from './SessionMark.tsx'
 import type { TeamPort } from './TeamToggle.tsx'
 import { TerminalResume } from './TerminalResume.tsx'
 import { createViews } from './views.ts'
+import { keepBlankModes, type SessionsPort } from './keep-mode.ts'
 import { createModes } from './modes.ts'
 import { ModeSeat } from './ModeSeat.tsx'
 
@@ -150,6 +151,8 @@ function configuredIcons(ctx: Context, actions: NativeActions): Observed<Readonl
 export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }))
   const t = ctx.locale.bind(NS) as unknown as Translate
+  // Opening a workspace reuses a blank session there; it keeps the mode it has, or it would be switched between engines in place.
+  ctx.effect(() => keepBlankModes(ctx.sessions as unknown as SessionsPort))
   ctx.slots.inject('tool.call.toolview', () =>
     ctx.slots.register({ name: 'tool.call.toolview', key: ACTIVITY_TOOL, locale: NS }, ActivityView),
   )

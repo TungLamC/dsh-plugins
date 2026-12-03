@@ -9,6 +9,7 @@
 - harness 由 dsh agent 预设 `claude-code-native`、`codex-native`、`antigravity-native` 承载，第一轮后不切换。
 - Claude Code、Codex、Antigravity 保有自己的 agent 循环、工具、权限、技能和会话。dsh 只送用户输入和显式操作，不注入工具，不用 MCP，不改 CLI 启动参数塞工具。
 - 只用公开接口：不改 DOM，不打补丁，不调用 `snapshotEvents`、`eventAt`、`ownEvents`、`appendPluginRecord`，也不直接向会话日志写 `assistant/message`、`tool/call`。不用 dsh 标为 deprecated 的 `agent/request`、`sessionProjections.stateOf`。
+  - 例外一处（TungLamC/dotfiles#104，2026-12-03 定）：页面上包了 dsh 的 `ctx.sessions.create`，见 4 的 keep-mode。不包的话，进工作区会把留下的空白会话原地换引擎（3.7），而公开接口里没有能拦住它的地方。找到不打补丁的做法后去掉它（TungLamC/dotfiles#105）。
 - 模型、推理等级和权限都放在 composer：重绘 single slot `conversation.input.model` 和 `conversation.input.permission`。不提供 `/model`。Codex 的快速模式放在 `conversation.input.right`，和 better-providers 的闪电同一位置；Claude 不做 fast，rewind、`/context`、`/status` 都不做。
 - 新会话的模型、推理等级和权限来自插件配置 `defaults`，不读 harness 自己的配置文件推算；每个值都显式传给原生。
 - `/` 菜单的技能和命令是插件自己注册的 harness 分组，内容只有 harness 识别出来的。Codex 技能提交时还原原生 `$` 语义。
@@ -225,7 +226,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - 预设是原生的走原生一支，照循环的工厂生命周期写：准备 Session、持久化写句柄和 seed、`sessions.enter`/`announce`、恢复中断时认领的输入、`setup` 与 `commit()`、`agents.enter`/`announce`、失败回滚、按序销毁；恢复时给崩溃留下的未闭合轮次补 `interrupted` 收尾。只用公开导出，唯一用到的弃用接口是存 seed 时的 `session.snapshotEvents()`，和循环自己一样。
   - `resume` 只有会话 id：先开只读句柄，读到第一条 `turn/start` 为止，取最后一条 `agent-preset/selected`（没有就用会话头）判断走哪一支。
   - 分叉：dsh 0.2.3 的普通分叉不在会话头写 `parentSession`。工厂拿到 `parentSource` 时把父会话记进插件存储的 `forkedFrom`，SessionRuntime 打开原生会话时据此分叉。
-  - 一个 Agent 建好后种类不变。空白会话被就地换到另一种引擎的预设（只有 dsh 自己的「新会话」会这样做，见 4 的 ModeSeat）时，工厂监听 `agent-preset/selected`，销毁句柄，调 `sessionController.resolveAgent(id)` 按新预设恢复，待处理的输入跟过去。页面上被销毁的会话实例一直标着已删除，只能刷新。
+  - 一个 Agent 建好后种类不变。空白会话被就地换到另一种引擎的预设时（dsh 不带预设地复用空白会话会这样做，页面上由 4 的 keep-mode 拦住；别的插件直接调 `agentPresets.select` 也会），工厂监听 `agent-preset/selected`，销毁句柄，调 `sessionController.resolveAgent(id)` 按新预设恢复，待处理的输入跟过去。页面上被销毁的会话实例一直标着已删除，只能刷新。
 - **组合根**：开关打开时把驱动（`harnessOf`、NativeAgent 的依赖、当前模型、分叉）接到 loop 上。Route 不再管 NativeAgent；dsh 循环的 Agent 建好时如果停在隐藏 provider（旧路径写过的会话），恢复原来的模型选择。模型选择 RPC 成功后通知 NativeAgent 写 `model/selection`；审批和提问面板等 NativeAgent 把之前的事件写完再弹，卡片顺序和旧路径一致。
 
 - **Transcript**（`src/host/agent/transcript.ts`）：唯一写 dsh 会话事件和 `agent/assistant-stream` 实时帧的模块，dsh 的事件词汇只出现在这里。一轮写成 `turn/start`、开场输入的认领、`step/start`、`user/message`，之后每次原生主循环调用一个 dsh 步骤：`assistant/message`（`stream` 由 `AssistantStreamAccumulator`、`BlockAssembler` 生成，带这次调用的用量）、原生工具的 `tool/call`（`native_activity`，结果的 `meta` 是 Activity 结局，旧会话和新会话的卡片同一种）、`tool/result`、`step/end`，最后 `turn/end`。
@@ -250,7 +251,11 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - **ModeSeat**（`ModeSeat.tsx`、`modes.ts`、`mode.css`）：用 priority −10 替换新会话页的预设选择器（single slot `conversation.hero.agentPreset`）。按钮显示运行这个模式的引擎：dsh 自己的模式用 dsh 标志，原生模式用品牌图标。菜单分「DeepSeek Harness」和「本地 harness」两组，每项是图标块、名称和说明（最多两行）；内置预设的名称和说明用 dsh 自己的文案，PTC、Minimal 跟着开发者工具开关显示；原生预设的说明用插件自己的一行文案（`modeDescription*`），不用预设配置里只有英文的长说明。上下键移动，Enter 选择，Esc 关闭。
   - 滚动的是菜单里的列表，不是 MenuSurface 本身：MenuSurface 的底色和模糊画在一个只盖住外壳首屏的层上，外壳自己滚动时这层会跟着滚走，底部露出没有底色的一截。分组标题吸顶，靠 `observeStickyMenuGroups` 画底色。
   - 同一种引擎的模式（dsh 的几个模式之间）调 `agentPresets.select` 原地切。选另一种引擎的模式调 `uiWorkspace.startSession(undefined, { agentPreset })`，开出的会话一创建就是那个模式（dsh 前端只复用同预设的空会话）；菜单里不另加标记，只在这一项的悬停提示里说明会开新会话。还没有会话时先暂存，会话出现后再应用。
-  - dsh 自己的「新会话」按钮和快捷键会复用另一种引擎的空会话再切到默认预设，工厂只能销毁重建（3.7）。按钮下面这时浮出提示和刷新按钮，刷新后会话可用。
+  - 空白会话仍被原地换了引擎时（keep-mode 拦不到的途径），工厂只能销毁重建（3.7）。按钮下面这时浮出提示和刷新按钮，刷新后会话可用。
+- **keep-mode**（`keep-mode.ts`）：进工作区时 dsh 复用那里的空白会话（`ui-workspace` 的 `createInWorkspace`），工作区选择器、侧栏的新建会话、「新会话」按钮和快捷键都不带预设；服务端于是把它改成默认预设（`api-session-controller` 的 `claim`、`reuseLive`、`reuseSetup`），跨引擎时就是 3.7 的销毁重建。keep-mode 把页面根上的 `ctx.sessions.create` 包一层：点名了要复用的会话、又没带预设的调用，带上这个会话在列表里记着的预设（`projectionValues.agentPreset`），和 dsh 启动时恢复空白会话的做法（`restoreBlank`）一样；那个预设已经不存在时（`agent-preset/not-found`、`agent-preset/invalid`）按原样再调一次。带了预设的调用、新建会话的调用不动。
+  - 这是 0 里记的那处例外。被包的服务不是本插件的：没装 multi-host 时是 dsh 的会话控制器（类实例，包上去的是实例自己的属性），装了时是 multi-host 的门面。插件卸载时还原。
+  - dsh 升级时核对：`ctx.sessions.create` 的参数仍是 `{ workspaceId, cwd, sessionId, agentPreset }`；会话列表的行仍带 `projectionValues.agentPreset`；失败时抛出的错误仍带 `rpcError.code`；复用空白会话仍只经过这个调用。
+  - 草稿不跟着走：跨引擎换模式是换到另一个空白会话，dsh 搬草稿的函数（`ui-conversation` 的 `moveDraft`）不公开。
 - **ModelSeat / PermissionSeat**：用 priority −10 替换 single slot。
   - harness 会话读写插件 RPC，显示生效设置，没有"默认"行或"默认"推理等级。
   - 模型菜单（`ModelMenu`）是一个两栏面板：左栏是搜索框和按 provider 分组的模型，每行前面是 provider 图标；右栏是当前模型的推理等级。点模型立即生效、菜单不关（模型没有等级时关闭），点等级生效并关闭。上下键在栏内移动，左右键切换栏，搜索只过滤左栏。窄窗口时等级栏换到模型下方。可选的 `footer` 放在两栏下面，拿到 `dismiss` 以便先关菜单再开别的浮层。
@@ -288,6 +293,8 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - `tests/settings.test.ts`、`tests/interactions.test.ts`、`tests/todos.test.ts`、`tests/catalog.test.ts`：生效设置与配置默认（含 `fast`）、设置变更的合并、Codex 目录的 fast 档与每轮的 `serviceTier`、Claude 目录、关闭卡片、计划审阅、Codex 审批选项、任务清单映射、提前学到的上下文窗口。
 - 真实 CLI 烟测（临时工作区）：两个 harness 各跑过读文件、审批写文件 + 关闭进程后 resume、运行中取消再发送、插话后停止（Codex 重发被丢弃的插话，Claude 由 CLI 自己续跑）；Claude 开启任务工具后的任务清单；`claude --resume`、`codex resume` 在 TUI 里打开 dsh 的会话。
 - 临时 `DSH_HOME` 的浏览器验收（Agent 层，`agentLayer` 打开，dsh 0.2.3-alpha.3，TungLamC/dotfiles#76）：Claude Code 跑过新会话、一轮多步骤、终端和 diff 卡片、工作区变更卡片、原生自发的轮次、审批允许与拒绝、提问卡片、计划审阅、插话、排队、停止后再发、带图消息、分叉继承上下文、重启后恢复；Codex 跑过一步两个工具、审批、拒绝、插话、停止后再发。旧路径写的会话在新路径上继续，轮次编号连贯；新路径写的会话切回旧路径继续再切回来，上下文都在，每次都用 `assertReleasedV4Relationships` 校验落盘的日志。模式选择器：同引擎原地切，跨引擎开新会话后马上发消息，dsh「新会话」复用另一种引擎的空会话时出现刷新提示，刷新后可以对话。
+- `tests/keep-mode.test.ts`：复用空白会话又没带预设时带上它记着的预设；带了预设的不动；记着的预设已经不存在时按原样再调一次；别的失败原样抛出、不重试；还原后服务拿回自己的 `create`，类实例上不留下自己的属性。
+- 临时 `DSH_HOME` 的浏览器验收（keep-mode，`agentLayer` 打开，没有发过消息，TungLamC/dotfiles#104）：在一个工作区里用模式按钮开出 Claude Code 空白会话，离开，再分别经工作区选择器、「新会话」按钮、侧栏的新建会话回来。不带 keep-mode 时（单机 0.2.3-alpha.3）第一步就被标成已删除、输入框禁用；带上之后三个入口拿到的都仍是 Claude Code 空白会话，输入框可编辑。跑过单机 0.2.3-alpha.3（不装 multi-host），以及经 multi-host 的远端工作区（远端 0.2.3-alpha.3，页面所在的一端分别是 0.2.3-alpha.3、0.2.3-alpha.2、0.2.2-rc.5）。
 - 临时 `DSH_HOME` 的浏览器验收：预设、composer 两个按钮（默认值、无"默认"项、权限名称）、`/` 分组、工具卡片、用量控件、第一轮即有上下文环、原生会话按钮与面板、计划待审卡片与获批后的模式同步、普通会话不受影响。
 
 ## 6. 待办

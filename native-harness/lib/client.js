@@ -2652,6 +2652,30 @@ function Picker({ sessionId, actions, views, t }) {
 	});
 }
 
+// src/client/keep-mode.ts
+/** The Host's answers for a mode it cannot run: dsh's `agent-preset-registry`. */
+const GONE = /* @__PURE__ */ new Set(["agent-preset/not-found", "agent-preset/invalid"]);
+/** Wrap `sessions.create`; returns the undo. */
+function keepBlankModes(sessions) {
+	const original = sessions.create;
+	const own = Object.hasOwn(sessions, "create");
+	sessions.create = function(options) {
+		const listed = options?.sessionId === void 0 || options.agentPreset !== void 0 ? void 0 : sessions.list.getSnapshot().byId[options.sessionId]?.projectionValues?.agentPreset;
+		if (typeof listed !== "string") return original.call(this, options);
+		return original.call(this, {
+			...options,
+			agentPreset: listed
+		}).catch((error) => {
+			if (!GONE.has(error?.rpcError?.code)) throw error;
+			return original.call(this, options);
+		});
+	};
+	return () => {
+		if (own) sessions.create = original;
+		else delete sessions.create;
+	};
+}
+
 // src/client/modes.ts
 /** The same kind runs on the same engine: dsh's loop, or one particular harness. */
 const sameKind = (a, b) => harnessOfPreset(a) === harnessOfPreset(b);
@@ -2791,10 +2815,12 @@ if (typeof document !== "undefined" && document.querySelector(`style[data-plugin
 *
 * ↑/↓ move, Enter picks, Escape closes; a click outside closes.
 *
-* dsh's own "New session" names no mode, so it may reuse a blank session of
-* the other engine and switch it in place; dsh then rebuilds that session and
-* the page keeps it flagged as removed. Under the chip a note then says to
-* reload, the only way back to a working composer.
+* Opening a workspace names no mode, and dsh would switch a blank session it
+* reuses there to the default one; `keep-mode.ts` has the page ask for the
+* blank's own mode instead. Should a blank all the same be switched to the
+* other engine in place (another plugin's `agentPresets.select`), dsh rebuilds
+* that session and the page keeps it flagged as removed. Under the chip a note
+* then says to reload, the only way back to a working composer.
 */
 /** A harness's row says in one line what it runs on; the preset's own description is long and English only. */
 const HARNESS_DESCRIPTION = {
@@ -3116,6 +3142,7 @@ async function apply(ctx) {
 		en
 	}));
 	const t = ctx.locale.bind(NS);
+	ctx.effect(() => keepBlankModes(ctx.sessions));
 	ctx.slots.inject("tool.call.toolview", () => ctx.slots.register({
 		name: "tool.call.toolview",
 		key: ACTIVITY_TOOL,

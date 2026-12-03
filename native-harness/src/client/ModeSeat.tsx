@@ -11,10 +11,12 @@
  *
  * ↑/↓ move, Enter picks, Escape closes; a click outside closes.
  *
- * dsh's own "New session" names no mode, so it may reuse a blank session of
- * the other engine and switch it in place; dsh then rebuilds that session and
- * the page keeps it flagged as removed. Under the chip a note then says to
- * reload, the only way back to a working composer.
+ * Opening a workspace names no mode, and dsh would switch a blank session it
+ * reuses there to the default one; `keep-mode.ts` has the page ask for the
+ * blank's own mode instead. Should a blank all the same be switched to the
+ * other engine in place (another plugin's `agentPresets.select`), dsh rebuilds
+ * that session and the page keeps it flagged as removed. Under the chip a note
+ * then says to reload, the only way back to a working composer.
  */
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent } from 'react'
