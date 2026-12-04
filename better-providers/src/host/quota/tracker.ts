@@ -26,9 +26,11 @@ export interface QuotaAuth {
   identity: string
   token: string
   accountId?: string
+  /** Where the route's requests go, for a provider whose usage endpoint sits beside them. */
+  baseUrl?: string
 }
 
-/** The signed-in account of each route. */
+/** The account of each route: a sign-in, or the API key the route's requests carry. */
 export interface Accounts {
   /** A stable id of the stored sign-in's account, read without network access; undefined when there is none. */
   identity(provider: string): Promise<string | undefined>

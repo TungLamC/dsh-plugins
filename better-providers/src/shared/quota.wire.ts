@@ -1,12 +1,12 @@
-/** The quota row's Remote contract: subscription usage of signed-in pi-ai provider routes. */
+/** The quota row's Remote contract: subscription usage of pi-ai provider routes, read with an account sign-in or a subscription key. */
 
 import { z } from 'zod'
 import type { RemoteResult, RemoteStreamHandle, TypertRemoteNamespace } from '@deepseek-ai/dsh-typert-protocol'
 import { MODULE, providerId, SERVICE } from './ids.ts'
 import { defineRemote } from './remote.ts'
 
-/** Routes whose provider reports subscription usage for an account sign-in. */
-export const QUOTA_PROVIDERS = ['openai-codex', 'xai'] as const
+/** Routes whose provider reports subscription usage: for an account sign-in (`openai-codex`, `xai`) or a subscription key (`minimax-cn`, `minimax`). */
+export const QUOTA_PROVIDERS = ['openai-codex', 'xai', 'minimax-cn', 'minimax'] as const
 export type QuotaProvider = typeof QUOTA_PROVIDERS[number]
 
 export function hasQuota(provider: string): provider is QuotaProvider {
@@ -68,6 +68,8 @@ export interface ResetCards {
 export type QuotaIssueCode =
   | 'auth-required' | 'auth-expired' | 'refresh-failed' | 'forbidden'
   | 'rate-limited' | 'request-failed' | 'invalid-response' | 'client-outdated'
+  /** The provider refused the route's API key. */
+  | 'key-rejected'
 
 export interface QuotaIssue {
   code: QuotaIssueCode
@@ -90,7 +92,7 @@ export interface QuotaUsage {
 }
 
 export interface QuotaView {
-  /** `signed-out` also covers a route that stores an API key. */
+  /** `signed-out`: nothing to read usage with, which covers an API key on a sign-in route and any key but a subscription key on a key route. */
   status: 'signed-out' | 'loading' | 'ready' | 'error'
   /** Changes whenever the signed-in account does; a redemption names the account its card was chosen under. */
   account?: string

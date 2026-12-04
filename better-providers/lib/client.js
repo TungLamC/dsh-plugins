@@ -163,9 +163,14 @@ const OAUTH_REMOTE = defineRemote(MODULE.oauth, SERVICE.oauth, {
 });
 
 // src/shared/quota.wire.ts
-/** The quota row's Remote contract: subscription usage of signed-in pi-ai provider routes. */
-/** Routes whose provider reports subscription usage for an account sign-in. */
-const QUOTA_PROVIDERS = ["openai-codex", "xai"];
+/** The quota row's Remote contract: subscription usage of pi-ai provider routes, read with an account sign-in or a subscription key. */
+/** Routes whose provider reports subscription usage: for an account sign-in (`openai-codex`, `xai`) or a subscription key (`minimax-cn`, `minimax`). */
+const QUOTA_PROVIDERS = [
+	"openai-codex",
+	"xai",
+	"minimax-cn",
+	"minimax"
+];
 function hasQuota(provider) {
 	return QUOTA_PROVIDERS.includes(provider);
 }
@@ -1969,6 +1974,7 @@ const zh = {
 	"issue.request-failed": "额度暂时查询不到。",
 	"issue.invalid-response": "服务商返回的额度数据无法识别。",
 	"issue.client-outdated": "服务商不再接受这个版本的查询，请更新插件。",
+	"issue.key-rejected": "服务商拒绝了这个 Key，额度查询不到。",
 	stale: "以下是上次查询到的结果。",
 	managedByTeam: "额度由团队管理。",
 	streamLost: "与 dsh 的连接中断，正在重连…",
@@ -2043,6 +2049,7 @@ const en = {
 	"issue.request-failed": "Usage is temporarily unavailable.",
 	"issue.invalid-response": "The provider sent usage data that could not be read.",
 	"issue.client-outdated": "The provider no longer accepts queries from this version. Update the plugin.",
+	"issue.key-rejected": "The provider rejected this key, so usage cannot be read.",
 	stale: "Showing the last successful reading.",
 	managedByTeam: "Usage limits are managed by your team.",
 	streamLost: "Lost the connection to dsh; reconnecting…",

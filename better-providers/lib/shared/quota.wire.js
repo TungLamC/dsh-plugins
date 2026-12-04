@@ -1,9 +1,9 @@
-/** The quota row's Remote contract: subscription usage of signed-in pi-ai provider routes. */
+/** The quota row's Remote contract: subscription usage of pi-ai provider routes, read with an account sign-in or a subscription key. */
 import { z } from 'zod';
 import { MODULE, providerId, SERVICE } from "./ids.js";
 import { defineRemote } from "./remote.js";
-/** Routes whose provider reports subscription usage for an account sign-in. */
-export const QUOTA_PROVIDERS = ['openai-codex', 'xai'];
+/** Routes whose provider reports subscription usage: for an account sign-in (`openai-codex`, `xai`) or a subscription key (`minimax-cn`, `minimax`). */
+export const QUOTA_PROVIDERS = ['openai-codex', 'xai', 'minimax-cn', 'minimax'];
 export function hasQuota(provider) {
     return QUOTA_PROVIDERS.includes(provider);
 }

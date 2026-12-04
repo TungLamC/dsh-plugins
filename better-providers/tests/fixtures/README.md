@@ -18,3 +18,6 @@ account is synthetic: no token, account id, e-mail or real usage figure.
   event stream pi-ai's Codex protocol reads as a complete answer.
 - `xai/*.json`: written by hand after the fields Grok Build reads; not observed on a
   real account.
+- `minimax/remains.json`: the shape of `/v1/token_plan/remains` as observed for a
+  MiniMax subscription key (December 2026), with made-up values; the counts read 0
+  there too.

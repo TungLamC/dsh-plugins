@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Subscription usage",
-    "description": "Show remaining usage and reset times of signed-in Codex and Grok accounts."
+    "description": "Show remaining usage and reset times of signed-in Codex and Grok accounts and of MiniMax subscription keys."
   }
 }
