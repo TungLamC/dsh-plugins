@@ -1,6 +1,6 @@
 {
   "name": "dsh-native-harness",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run DeepSeek Harness sessions on the locally installed Claude Code, Codex and Antigravity CLIs",
   "type": "module",
   "license": "MIT",

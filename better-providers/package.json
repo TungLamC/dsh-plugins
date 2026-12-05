@@ -1,6 +1,6 @@
 {
   "name": "dsh-better-providers",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Account sign-in, subscription usage, model refresh and Codex fast mode for DeepSeek Harness built-in providers",
   "type": "module",
   "license": "MIT",
