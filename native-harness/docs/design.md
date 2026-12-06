@@ -10,7 +10,7 @@
 - Claude Code、Codex、Antigravity 保有自己的 agent 循环、工具、权限、技能和会话。dsh 只送用户输入和显式操作，不注入工具，不用 MCP，不改 CLI 启动参数塞工具。
 - 只用公开接口：不改 DOM，不打补丁，不调用 `snapshotEvents`、`eventAt`、`ownEvents`、`appendPluginRecord`，也不直接向会话日志写 `assistant/message`、`tool/call`。不用 dsh 标为 deprecated 的 `agent/request`、`sessionProjections.stateOf`。
   - 例外一处（TungLamC/dotfiles#104，2026-12-03 定）：页面上包了 dsh 的 `ctx.sessions.create`，见 4 的 keep-mode。不包的话，进工作区会把留下的空白会话原地换引擎（3.7），而公开接口里没有能拦住它的地方。找到不打补丁的做法后去掉它（TungLamC/dotfiles#105）。
-- 模型、推理等级和权限都放在 composer：重绘 single slot `conversation.input.model` 和 `conversation.input.permission`。不提供 `/model`。Codex 的快速模式放在 `conversation.input.right`，和 better-providers 的闪电同一位置；Claude 不做 fast，rewind、`/context`、`/status` 都不做。
+- 模型、推理等级和权限都放在 composer：重绘 single slot `conversation.input.model` 和 `conversation.input.permission`。不提供 `/model`；`/permission` 在原生预设的作用域里另有一条，给只认识 dsh 档位的客户端用（3.8）。Codex 的快速模式放在 `conversation.input.right`，和 better-providers 的闪电同一位置；Claude 不做 fast，rewind、`/context`、`/status` 都不做。
 - 新会话的模型、推理等级和权限来自插件配置 `defaults`，不读 harness 自己的配置文件推算；每个值都显式传给原生。
 - `/` 菜单的技能和命令是插件自己注册的 harness 分组，内容只有 harness 识别出来的。Codex 技能提交时还原原生 `$` 语义。
 
@@ -216,7 +216,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ### 3.6 预设入口
 
-三个预设都用 `dsh-native-harness/preset`，它只在预设作用域注册观察工具 `native_activity`。预设另外只挂 dsh-tool-todo（`allowParallelInProgress: true`），用来显示原生的任务清单；它的工具定义进的是 dsh 请求，隐藏 provider 不转给原生。dsh 的其他工具、技能发现、计划、目标、压缩和子代理都不挂。
+三个预设都用 `dsh-native-harness/preset`，它在预设作用域注册观察工具 `native_activity` 和 `/permission` 命令（3.8）。预设另外只挂 dsh-tool-todo（`allowParallelInProgress: true`），用来显示原生的任务清单；它的工具定义进的是 dsh 请求，隐藏 provider 不转给原生。dsh 的其他工具、技能发现、计划、目标、压缩和子代理都不挂。
 
 ### 3.7 Agent 层（配置开关 `agentLayer`，默认关）
 
@@ -245,6 +245,28 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - 原生轮次的结局：`completed` 先分发 `agent/turn-stopping` 再收尾，带切点时把切点和最后一条 `assistant/message` 的 seq 交给 SessionRuntime 记检查点；`failed` 是 `turn/end` 的 `error`；原生自己中断是 `aborted`（`hook`）。
   - `model.current()` 是 `{ provider: <隐藏 provider>, model: 原生模型 }`；`model.select()` 写 `model/selection` 并交给宿主去 `apply`，别的 provider 的选择忽略。
   - 前台工作包在 `ctx.agents.withInitiator()` 里；`runMaintenance`、`whenIdle` 照循环的语义。空闲回收与 TurnBridge 相同；原生会话自己结束时让 SessionRuntime 丢掉它，下一条消息重新打开。
+
+### 3.8 权限命令与 dsh 档位（`permissions.ts`）
+
+给只认识 dsh 权限档位的客户端（手机端、IM 机器人）用，背景和取舍见 TungLamC/dotfiles#107。原生模式是唯一的事实，存储里只记它；会话的 dsh 档位是它的镜像。
+
+- **`/permission`**：预设入口在预设作用域里注册（`ctx.commands` 可用时），遮住 `dsh-permission-presets` 的全局命令，只对原生预设的会话生效。不带 `definitionId`，客户端把它当普通命令，不弹 dsh 的档位菜单。
+  - 参数先按 dsh 档位名换成原生模式，对不上的当作原生模式 id，再走 `select`，不做风险确认。
+
+    | dsh 档位 | Claude Code | Codex | Antigravity |
+    | --- | --- | --- | --- |
+    | `danger-full-access` | `bypassPermissions` | `full-access` | 不映射，目录里没有这个 id，报错 |
+    | `auto` | `auto` | `auto-review` | `auto`（同名的原生 id） |
+    | `workspace-write` | `default` | `auto` | `default` |
+
+  - 档位名和原生 id 同名时档位名优先，因为通用客户端发的是档位名：Codex 会话里 `/permission auto` 是 dsh 的 Auto（`auto-review`），Codex 自己的 `auto` 用 `workspace-write` 到达。
+  - 没有参数时返回当前模式和目录里的模式；`select` 报 `next-turn` 时照实说明，`unsupported` / `rejected` 是错误并列出可选的模式。
+- **镜像**：`mirrorPreset` 把会话的 dsh 档位写成 `presetOfMode` 的结果，和当前档位相同时不写。harness 的免审批模式（Claude `bypassPermissions`、Codex `full-access`）是 `danger-full-access`，其余都是 `workspace-write`。
+  - 触发点：打开原生会话前（`prepare`）、`select` 成功后、harness 自己切换模式（`saveMode`）。冷会话等到下次打开。
+  - 从不写 `auto`：dsh 的 Auto 会让模型审每次审批，而原生会话自己决定审批。原来 `prepare` 里把 `auto` 改回 `workspace-write` 的处理并入这里。
+  - 部署没配目标档位时（`set` 抛错）保持原样，记一条日志。
+- 档位是 `danger-full-access` 时 dsh 的审批策略是 `never`，这个策略下 `approval.request()` 直接返回 `rejected`，所以 Interactions 改用提问卡片（3.5）。
+- dsh 升级时核对：`ctx.commands.register()` 仍按调用方的作用域分层、作用域里的定义遮住全局同名定义；`dsh-permission-presets` 的命令名仍是 `permission`，预设名仍是 `workspace-write`、`danger-full-access`、`auto`；`permissionPresets.current()` / `set()` 的签名。
 
 ## 4. Client
 
@@ -291,6 +313,8 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - `tests/overrides.test.ts`：三个 settings 文件的路径（含 `CLAUDE_CONFIG_DIR`）；只报值和传入不同、非空的上游变量，按文件顺序；缺失、损坏、没有 `env`、`env` 不是对象的文件跳过；提示只有文件和变量名，家目录写成 `~`；用等待 stdin 的假 `claude`：插件提供上游时提示一次，同一 dsh 会话再启动进程不重复，别的会话照样提示，插件没提供上游时不提示（测试把 `CLAUDE_CONFIG_DIR` 指到临时目录，不读开发者自己的 `~/.claude`）。
 - 真实 CLI 烟测（请求重试、settings 覆盖）：Claude Code 2.1.328，`CLAUDE_CODE_MAX_RETRIES=3`，`NATIVE_HARNESS_*` 指向一个上游，会话目录的 `.claude/settings.local.json` 把 `ANTHROPIC_BASE_URL` 盖成拒绝连接的地址。经 TurnBridge 和 dsh 会话跑一轮：回复开头是覆盖提示；3 条同一 `retryId` 的 `llm/retry`（`TRANSPORT`，等待 0.5、1.1、2.3 秒）各跟一条 `llm/retry-started`；最后的报错是 ECONNREFUSED 加"重试了 3 次，历时 4 秒"。
 - `tests/settings.test.ts`、`tests/interactions.test.ts`、`tests/todos.test.ts`、`tests/catalog.test.ts`：生效设置与配置默认（含 `fast`）、设置变更的合并、Codex 目录的 fast 档与每轮的 `serviceTier`、Claude 目录、关闭卡片、计划审阅、Codex 审批选项、任务清单映射、提前学到的上下文窗口。
+- `tests/permissions.test.ts`、`tests/preset.test.ts`：档位与原生模式的两个方向（只有免审批模式对应 `danger-full-access`，同名时档位名优先，Antigravity 没有免审批模式）；镜像只在档位不同时写，`auto` 和 `custom` 让位，部署没有目标档位时保持原样；命令不带参数、档位名、原生 id、`next-turn`、未知模式各自的结果。预设入口接安装版 `dsh-commands`：它的 `/permission` 只对作用域内的 agent 遮住全局命令，处理函数拿到 agent、harness 和原始参数，作用域销毁后全局命令恢复。组合根里的接线（`prepare`、`select`、`saveMode` 三个触发点）没有单元测试，见下一条。
+- 临时 `DSH_HOME` 的接口验收（权限命令，`agentLayer` 打开，dsh 0.2.3-alpha.3，直接调 HTTP 上的 Remote 接口，TungLamC/dotfiles#107）：Claude Code 预设的会话里 `commands/list` 给出本插件的 `/permission`（提示 `<mode>`，没有 `definitionId`），普通会话仍是 dsh 自己的。经 `commands/execute`：不带参数、`danger-full-access`、`plan`、`workspace-write`、`auto`、未知模式，返回的文字、`nativeHarness/view` 的模式和 `permissions` 投影的 `currentValue` 都对得上。`nativeHarness/select` 切到 `bypassPermissions`、`acceptEdits` 时档位跟着变。先用 `permissionPresets/set` 把档位改成 `danger-full-access` 再发一条消息：打开原生会话时改回 `workspace-write`，这一轮正常回复。没验收的：harness 自己切换模式这个触发点、Codex 和 Antigravity 会话、dsh 0.2.2-rc.5、隐藏 provider 路径，以及手机端和 IM 机器人这些客户端本身。
 - 真实 CLI 烟测（临时工作区）：两个 harness 各跑过读文件、审批写文件 + 关闭进程后 resume、运行中取消再发送、插话后停止（Codex 重发被丢弃的插话，Claude 由 CLI 自己续跑）；Claude 开启任务工具后的任务清单；`claude --resume`、`codex resume` 在 TUI 里打开 dsh 的会话。
 - 临时 `DSH_HOME` 的浏览器验收（Agent 层，`agentLayer` 打开，dsh 0.2.3-alpha.3，TungLamC/dotfiles#76）：Claude Code 跑过新会话、一轮多步骤、终端和 diff 卡片、工作区变更卡片、原生自发的轮次、审批允许与拒绝、提问卡片、计划审阅、插话、排队、停止后再发、带图消息、分叉继承上下文、重启后恢复；Codex 跑过一步两个工具、审批、拒绝、插话、停止后再发。旧路径写的会话在新路径上继续，轮次编号连贯；新路径写的会话切回旧路径继续再切回来，上下文都在，每次都用 `assertReleasedV4Relationships` 校验落盘的日志。模式选择器：同引擎原地切，跨引擎开新会话后马上发消息，dsh「新会话」复用另一种引擎的空会话时出现刷新提示，刷新后可以对话。
 - `tests/keep-mode.test.ts`：复用空白会话又没带预设时带上它记着的预设；带了预设的不动；记着的预设已经不存在时按原样再调一次；别的失败原样抛出、不重试；还原后服务拿回自己的 `create`，类实例上不留下自己的属性。

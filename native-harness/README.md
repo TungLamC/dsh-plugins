@@ -32,6 +32,15 @@
   - 有风险的模式需要确认。
   - 设置无法立即生效时会提示"下一轮生效"。
   - Claude 自己切换的模式会同步到按钮上，比如计划获批后退出计划模式。
+  - `/permission` 在原生会话里切的也是原生模式，给只认识 dsh 权限档位的客户端（手机端、IM 机器人）用。参数是 dsh 的档位名时换成最接近的原生模式，其他参数当作原生模式 id（如 `/permission plan`）；不带参数时显示当前模式和可选的模式。经命令切到有风险的模式不再确认。
+
+    | dsh 档位 | Claude Code | Codex | Antigravity |
+    | --- | --- | --- | --- |
+    | `danger-full-access` | 跳过权限检查 | 完全访问 | 没有对应的模式 |
+    | `auto` | 自动 | 自动审核 | 自动 |
+    | `workspace-write` | 询问 | 请求批准 | 询问 |
+
+  - 会话的 dsh 权限档位跟着原生模式变，那些客户端显示的"当前权限"读的是它：跳过权限检查和完全访问对应 `danger-full-access`，其余模式都对应 `workspace-write`。档位是 `danger-full-access` 时 dsh 的审批策略是"永不询问"，原生发起的审批改用提问卡片。
 - **引用其他对话**：`@` 引用 dsh 的其他对话时，dsh 附上的对话快照（双方的文字和压缩摘要，不含工具调用）会和这条消息一起转给原生。快照大小由 dsh-session-reference 的配置决定。
 - **技能与命令**：输入 `/`，菜单里有"Claude Code · 技能 / 命令"或"Codex · 技能 / 命令"分组，内容是 harness 实际发现的技能。
   - Claude 插件技能保留原名，如 `/my-plugin:my-skill`。
@@ -209,7 +218,7 @@ pnpm test          # 库级测试：Fake harness + 安装版 dsh agent-loop / to
   - 这些文件的 `env` 里只要有 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY`，Claude 进程实际连的就是文件里的上游。那个上游失效时，会话会一直重试（对话里显示重试卡片），最后报错。
   - 插件自己提供上游时，每次启动 Claude 进程都检查这三个文件；有变量和插件传入的值不同，就在对话开头提示一次，写明是哪个文件的哪个变量，不显示值。同一个 dsh 会话里同样的情况不重复提示。
   - 处理：把这些变量从文件里删掉。终端里还想用自己的上游，就把它挪到 shell 的环境变量里：插件启动 Claude 时会先去掉继承来的 `ANTHROPIC_*`，换成自己的值，终端里的 `claude` 照样读 shell 里的值。
-- dsh 全局的 `/model`（客户端贡献）和 `/permission` 仍会出现在 `/` 菜单里。harness 会话请用 composer 按钮。
+- dsh 全局的 `/model`（客户端贡献）仍会出现在 `/` 菜单里。harness 会话请用 composer 的模型按钮。
   - 在 harness 会话里用 `/model` 不会换掉原生模型，插件会马上把会话改回原生路由；dsh 仍会把选中的模型存为全局默认。
   - 如果 `/model` 和发送恰好挤在同一时刻，那一步会报错"不能从 dsh 切换模型"，不会发给别的模型，这条消息需要重发。
 - dsh 0.2.2-rc.5 起，其他插件可以往 dsh 模型菜单里加会话选项（`conversation.input.model.options`）。这个子槽位只由 dsh 自己的模型按钮渲染，本插件替换了模型按钮，只重画了其中 agent-team 的开关，其他插件加的选项在普通会话里看不到。

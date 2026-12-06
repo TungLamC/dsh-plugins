@@ -1,0 +1,54 @@
+/** The preset entry against dsh's installed command registry: where its `/permission` applies. */
+import assert from 'node:assert/strict'
+import { test } from 'vitest'
+import { Service, type Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import Commands, { type CommandInvocation } from '@deepseek-ai/dsh-commands'
+import * as Preset from '../src/host/preset.ts'
+import { agentWorld, settle } from './agent-support.ts'
+
+test("the preset entry's /permission shadows dsh's own for the preset's agents only", async () => {
+  const world = await agentWorld()
+  const { ctx, agent } = world
+  const calls: unknown[][] = []
+  class FakeNativeHarness extends Service {
+    readonly bridge = {
+      observe: () => {
+        throw new Error('the observation tool does not run here')
+      },
+    }
+    constructor(host: Context) {
+      super(host, 'nativeHarness')
+    }
+    async permission(target: Agent, harness: string, argument: string) {
+      calls.push([target, harness, argument])
+      return { kind: 'success' as const, text: 'native' }
+    }
+  }
+  await ctx.plugin(Commands)
+  await ctx.plugin(FakeNativeHarness)
+  ctx.commands.register({ name: 'permission', description: "dsh's own", handler: () => ({ kind: 'success', text: 'dsh' }) })
+  // A preset's plugins mount in a scope its agents see; the agent's own scope stands in for it.
+  await agent.scope.ctx.plugin(Preset, { harness: 'codex' })
+  await settle()
+
+  const other = {} as Agent
+  assert.equal(ctx.commands.find(other, 'permission')?.description, "dsh's own")
+  const scoped = ctx.commands.find(agent, 'permission')
+  assert.match(scoped?.description ?? '', /native permission mode/)
+  assert.equal(ctx.commands.list(agent).filter((command) => command.name === 'permission').length, 1)
+
+  const invocation: CommandInvocation = {
+    commandId: 'command-1' as CommandInvocation['commandId'],
+    agent,
+    rawInput: ' danger-full-access',
+    attachments: [],
+    signal: new AbortController().signal,
+  }
+  const result = await scoped!.handler(invocation)
+  assert.deepEqual(result, { kind: 'success', text: 'native' })
+  assert.deepEqual(calls, [[agent, 'codex', ' danger-full-access']])
+  await world.close()
+  // The command leaves with the scope.
+  assert.equal(ctx.commands.find(agent, 'permission')?.description, "dsh's own")
+})

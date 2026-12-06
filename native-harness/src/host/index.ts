@@ -58,6 +58,7 @@ import { AntigravityHarness } from './harness/antigravity/index.ts'
 import { agyConnector } from './harness/antigravity/connection.ts'
 import type { Harness } from './harness/types.ts'
 import { dshInteractions } from './interactions.ts'
+import { mirrorPreset, permissionCommand, type CommandOutcome } from './permissions.ts'
 import { installRoute, type Route } from './route.ts'
 import { SessionRuntime } from './runtime.ts'
 import { emptyRecord, openSessionStore, type SessionStore } from './store.ts'
@@ -149,6 +150,7 @@ export default class NativeHarness extends TypertRemoteService {
   private readonly providerIcons: Record<string, string>
   private readonly endpoints: readonly ClaudeEndpoint[]
   private readonly terminal: TerminalDeps
+  private readonly log: (message: string) => void
   private readonly lifetime = new AbortController()
 
   constructor(ctx: Context, config: Config) {
@@ -160,6 +162,7 @@ export default class NativeHarness extends TypertRemoteService {
     this.providerIcons = config.providerIcons
     this.endpoints = config.claudeEndpoints
     const log = (message: string) => ctx.logger.warn(`native-harness: ${message}`)
+    this.log = log
     this.harnesses = {
       'claude-code': new ClaudeHarness({
         command: executable(config.claudeCommand),
@@ -221,9 +224,15 @@ export default class NativeHarness extends TypertRemoteService {
       ...(ctx.attachments.imageHostPath(block.attachment) ? { path: ctx.attachments.imageHostPath(block.attachment)! } : {}),
       read: async (signal: AbortSignal) => (await ctx.attachments.readImage(block.attachment, signal)).data,
     })
+    // dsh's preset of a session follows its native mode: when the native session opens, and at each change of the mode.
     const prepare = async (agent: Agent) => {
-      // dsh's Auto preset reviews every dsh tool call with a model; native sessions decide approvals themselves.
-      if (ctx.permissionPresets.current(agent.session) === 'auto') ctx.permissionPresets.set(agent.session, 'workspace-write')
+      const harness = this.harnessOf(agent)
+      if (harness) this.mirror(agent, harness, await this.modeOf(agent, harness))
+    }
+    const saveMode = async (sessionId: string, harness: HarnessId, mode: string) => {
+      await this.runtime.saveMode(sessionId, harness, mode)
+      const agent = ctx.agents.get(SessionId(sessionId))
+      if (agent) this.mirror(agent, harness, mode)
     }
     this.bridge = createTurnBridge({
       agent: (id) => ctx.agents.get(SessionId(id)),
@@ -231,7 +240,7 @@ export default class NativeHarness extends TypertRemoteService {
       open: (agent, harness, signal) => this.runtime.session(agent, harness, signal),
       closeSession: (id) => this.runtime.close(id),
       saveRef: (id, harness, ref) => this.runtime.saveRef(id, harness, ref),
-      saveMode: (id, harness, mode) => this.runtime.saveMode(id, harness, mode),
+      saveMode,
       saveEndpoint: (id, harness, endpoint) => this.runtime.saveEndpoint(id, harness, endpoint),
       markForwarded: (id, harness, ids) => this.runtime.markForwarded(id, harness, ids),
       committed: (id, harness, seq, cut) => this.runtime.committed(id, harness, seq, cut),
@@ -271,7 +280,7 @@ export default class NativeHarness extends TypertRemoteService {
         ),
       contextWindow: (model, window) => this.catalogs.noteWindow(harness, model, window),
       saveRef: (agent, ref) => this.runtime.saveRef(agent.id, harness, ref),
-      saveMode: (agent, mode) => this.runtime.saveMode(agent.id, harness, mode),
+      saveMode: (agent, mode) => saveMode(agent.id, harness, mode),
       saveEndpoint: (agent, endpoint) => this.runtime.saveEndpoint(agent.id, harness, endpoint),
       committed: (agent, seq, cut) => this.runtime.committed(agent.id, harness, seq, cut),
       idleMs: config.idleMinutes * 60_000,
@@ -448,7 +457,41 @@ export default class NativeHarness extends TypertRemoteService {
     if (agent instanceof NativeAgent) agent.modelChanged(model)
     else if (agent) this.route.select(agent, harness, model)
     else this.route.note(sessionId, harness, model)
+    // A cold session's preset catches up when its native session opens.
+    if (agent) this.mirror(agent, harness, after.mode)
     return { settings: after, result }
+  }
+
+  /** The native mode a live session runs with. */
+  private async modeOf(agent: Agent, harness: HarnessId): Promise<string | undefined> {
+    const record = await this.store.read(agent.id)
+    return this.settingsOf(harness, this.cwdOf(agent), record?.harness === harness ? record.settings : {}).mode
+  }
+
+  /** Keep dsh's permission preset of a live session on the one that stands for its native mode (see permissions.ts). */
+  private mirror(agent: Agent, harness: HarnessId, mode: string | undefined): void {
+    const presets = this.host.permissionPresets
+    mirrorPreset(
+      harness,
+      mode,
+      { current: () => presets.current(agent.session), set: (name) => presets.set(agent.session, name) },
+      this.log,
+    )
+  }
+
+  /** `/permission` in a native session; the preset entry registers the command in its own scope. */
+  permission(agent: Agent, harness: HarnessId, argument: string): Promise<CommandOutcome> {
+    return permissionCommand(argument, {
+      harness,
+      state: async () => {
+        const cwd = this.cwdOf(agent)
+        const catalog = await this.catalogs.get(harness, cwd, this.lifetime.signal).catch(() => undefined)
+        const record = await this.store.read(agent.id)
+        const { mode } = this.settingsOf(harness, cwd, record?.harness === harness ? record.settings : {}, catalog)
+        return { ...(mode ? { mode } : {}), ...(catalog ? { modes: catalog.modes } : {}) }
+      },
+      select: (mode) => this.select(agent.id, { mode }),
+    })
   }
 
   @Remote async tasks(sessionId: string): Promise<BackgroundTask[]> {

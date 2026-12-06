@@ -52,6 +52,7 @@ import { CodexHarness } from "./harness/codex/index.js";
 import { AntigravityHarness } from "./harness/antigravity/index.js";
 import { agyConnector } from "./harness/antigravity/connection.js";
 import { dshInteractions } from "./interactions.js";
+import { mirrorPreset, permissionCommand } from "./permissions.js";
 import { installRoute } from "./route.js";
 import { SessionRuntime } from "./runtime.js";
 import { emptyRecord, openSessionStore } from "./store.js";
@@ -161,6 +162,7 @@ let NativeHarness = (() => {
         providerIcons;
         endpoints;
         terminal;
+        log;
         lifetime = new AbortController();
         constructor(ctx, config) {
             super(ctx, SERVICE);
@@ -171,6 +173,7 @@ let NativeHarness = (() => {
             this.providerIcons = config.providerIcons;
             this.endpoints = config.claudeEndpoints;
             const log = (message) => ctx.logger.warn(`native-harness: ${message}`);
+            this.log = log;
             this.harnesses = {
                 'claude-code': new ClaudeHarness({
                     command: executable(config.claudeCommand),
@@ -229,10 +232,17 @@ let NativeHarness = (() => {
                 ...(ctx.attachments.imageHostPath(block.attachment) ? { path: ctx.attachments.imageHostPath(block.attachment) } : {}),
                 read: async (signal) => (await ctx.attachments.readImage(block.attachment, signal)).data,
             });
+            // dsh's preset of a session follows its native mode: when the native session opens, and at each change of the mode.
             const prepare = async (agent) => {
-                // dsh's Auto preset reviews every dsh tool call with a model; native sessions decide approvals themselves.
-                if (ctx.permissionPresets.current(agent.session) === 'auto')
-                    ctx.permissionPresets.set(agent.session, 'workspace-write');
+                const harness = this.harnessOf(agent);
+                if (harness)
+                    this.mirror(agent, harness, await this.modeOf(agent, harness));
+            };
+            const saveMode = async (sessionId, harness, mode) => {
+                await this.runtime.saveMode(sessionId, harness, mode);
+                const agent = ctx.agents.get(SessionId(sessionId));
+                if (agent)
+                    this.mirror(agent, harness, mode);
             };
             this.bridge = createTurnBridge({
                 agent: (id) => ctx.agents.get(SessionId(id)),
@@ -240,7 +250,7 @@ let NativeHarness = (() => {
                 open: (agent, harness, signal) => this.runtime.session(agent, harness, signal),
                 closeSession: (id) => this.runtime.close(id),
                 saveRef: (id, harness, ref) => this.runtime.saveRef(id, harness, ref),
-                saveMode: (id, harness, mode) => this.runtime.saveMode(id, harness, mode),
+                saveMode,
                 saveEndpoint: (id, harness, endpoint) => this.runtime.saveEndpoint(id, harness, endpoint),
                 markForwarded: (id, harness, ids) => this.runtime.markForwarded(id, harness, ids),
                 committed: (id, harness, seq, cut) => this.runtime.committed(id, harness, seq, cut),
@@ -274,7 +284,7 @@ let NativeHarness = (() => {
                 selectModel: (agent, selection) => void this.select(agent.id, { model: selection.model, ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {}) }).catch((error) => log(`model pick: ${String(error)}`)),
                 contextWindow: (model, window) => this.catalogs.noteWindow(harness, model, window),
                 saveRef: (agent, ref) => this.runtime.saveRef(agent.id, harness, ref),
-                saveMode: (agent, mode) => this.runtime.saveMode(agent.id, harness, mode),
+                saveMode: (agent, mode) => saveMode(agent.id, harness, mode),
                 saveEndpoint: (agent, endpoint) => this.runtime.saveEndpoint(agent.id, harness, endpoint),
                 committed: (agent, seq, cut) => this.runtime.committed(agent.id, harness, seq, cut),
                 idleMs: config.idleMinutes * 60_000,
@@ -448,7 +458,34 @@ let NativeHarness = (() => {
                 this.route.select(agent, harness, model);
             else
                 this.route.note(sessionId, harness, model);
+            // A cold session's preset catches up when its native session opens.
+            if (agent)
+                this.mirror(agent, harness, after.mode);
             return { settings: after, result };
+        }
+        /** The native mode a live session runs with. */
+        async modeOf(agent, harness) {
+            const record = await this.store.read(agent.id);
+            return this.settingsOf(harness, this.cwdOf(agent), record?.harness === harness ? record.settings : {}).mode;
+        }
+        /** Keep dsh's permission preset of a live session on the one that stands for its native mode (see permissions.ts). */
+        mirror(agent, harness, mode) {
+            const presets = this.host.permissionPresets;
+            mirrorPreset(harness, mode, { current: () => presets.current(agent.session), set: (name) => presets.set(agent.session, name) }, this.log);
+        }
+        /** `/permission` in a native session; the preset entry registers the command in its own scope. */
+        permission(agent, harness, argument) {
+            return permissionCommand(argument, {
+                harness,
+                state: async () => {
+                    const cwd = this.cwdOf(agent);
+                    const catalog = await this.catalogs.get(harness, cwd, this.lifetime.signal).catch(() => undefined);
+                    const record = await this.store.read(agent.id);
+                    const { mode } = this.settingsOf(harness, cwd, record?.harness === harness ? record.settings : {}, catalog);
+                    return { ...(mode ? { mode } : {}), ...(catalog ? { modes: catalog.modes } : {}) };
+                },
+                select: (mode) => this.select(agent.id, { mode }),
+            });
         }
         async tasks(sessionId) {
             return (await this.runtime.live(sessionId))?.tasks() ?? [];
