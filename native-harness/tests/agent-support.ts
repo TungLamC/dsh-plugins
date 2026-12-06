@@ -80,6 +80,7 @@ export async function agentWorld(
     close: (agent) => runtime.close(agent.id),
     prepare: async () => {},
     command: async () => undefined,
+    control: async (_agent, argument) => `native: ${argument}`,
     image: () => {
       throw new Error('no images in tests')
     },

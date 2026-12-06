@@ -58,6 +58,7 @@ import { AntigravityHarness } from './harness/antigravity/index.ts'
 import { agyConnector } from './harness/antigravity/connection.ts'
 import type { Harness } from './harness/types.ts'
 import { dshInteractions } from './interactions.ts'
+import { nativeCommand } from './native-command.ts'
 import { mirrorPreset, permissionCommand, type CommandOutcome } from './permissions.ts'
 import { installRoute, type Route } from './route.ts'
 import { SessionRuntime } from './runtime.ts'
@@ -274,6 +275,7 @@ export default class NativeHarness extends TypertRemoteService {
       prepare,
       command: (agent, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
       image,
+      control: async (agent, argument) => (await this.native(agent, harness, argument)).text,
       selectModel: (agent, selection) =>
         void this.select(agent.id, { model: selection.model, ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {}) }).catch(
           (error: unknown) => log(`model pick: ${String(error)}`),
@@ -491,6 +493,18 @@ export default class NativeHarness extends TypertRemoteService {
         return { ...(mode ? { mode } : {}), ...(catalog ? { modes: catalog.modes } : {}) }
       },
       select: (mode) => this.select(agent.id, { mode }),
+    })
+  }
+
+  /** `/native` in a native session: the preset entry registers it as a command, and a NativeAgent answers it in a message. */
+  native(agent: Agent, harness: HarnessId, argument: string): Promise<CommandOutcome> {
+    return nativeCommand(argument, {
+      harness,
+      view: async () => {
+        const view = await this.view(agent.id)
+        return { settings: view?.settings ?? {}, ...(view?.catalog ? { models: view.catalog.models, modes: view.catalog.modes } : {}) }
+      },
+      select: (change) => this.select(agent.id, change),
     })
   }
 

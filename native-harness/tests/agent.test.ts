@@ -202,6 +202,122 @@ test('input that is only a dsh notice is recorded without reaching the harness',
   }
 })
 
+test('a /native message is answered by the host and never reaches the harness', async () => {
+  const asked: string[] = []
+  const w = await agentWorld(reply(), {
+    control: async (_agent, argument) => {
+      asked.push(argument)
+      return 'model fable'
+    },
+  })
+  try {
+    w.send('/native model fable')
+    await w.idle()
+    assert.deepEqual(asked, ['model fable'])
+    assert.equal(w.fake.sessions.length, 0)
+    assert.deepEqual(shape(w.events), [
+      'inbox next-turn +1',
+      'turn/start 1',
+      'inbox next-turn -1',
+      'step/start 1.1',
+      'system/message',
+      'user user "/native model fable"',
+      'request/header',
+      'assistant 1.1 ["model fable\n\n"]',
+      'step/end 1.1',
+      'turn/end 1 completed',
+    ])
+  } finally {
+    await w.close()
+  }
+})
+
+test('a /native line that comes with ordinary input is answered, and the rest goes to the harness', async () => {
+  const w = await agentWorld(reply(), { control: async () => 'model fable' })
+  try {
+    w.agent.inject(createUserMessage({ content: [{ type: 'text', text: '/native model fable' }], source: { kind: 'user' } }))
+    w.send('hello')
+    await w.idle()
+    assert.deepEqual(w.fake.sessions[0]!.sent.map(({ input }) => input.text), ['hello'])
+    // The reply leads the harness's answer in the same step.
+    assert.deepEqual(shape(w.events).slice(5), [
+      'step/start 1.1',
+      'system/message',
+      'user user "/native model fable"',
+      'user user "hello"',
+      'request/header',
+      'assistant 1.1 ["model fable\n\n", "re: hello"]',
+      'step/end 1.1',
+      'turn/end 1 completed',
+    ])
+  } finally {
+    await w.close()
+  }
+})
+
+test('a /native line steered into a running turn waits and gets a turn of its own', async () => {
+  let release!: () => void
+  const w = await agentWorld(
+    (session, input) => {
+      session.emit(
+        { type: 'turn-start', turn: 't1', origin: 'user', inputIds: [input.id] },
+        { type: 'call-start', call: 'c1' },
+        { type: 'tool-start', call: 'c1', tool: 'item-1', activity },
+        { type: 'call-end', call: 'c1' },
+      )
+      release = () =>
+        session.emit(
+          { type: 'tool-end', tool: 'item-1', outcome: { status: 'completed' } },
+          { type: 'call-start', call: 'c2' },
+          { type: 'delta', call: 'c2', block: 'text', key: 'm', text: 'done' },
+          { type: 'call-end', call: 'c2' },
+          { type: 'turn-end', turn: 't1', outcome: 'completed' },
+        )
+    },
+    { control: async (_agent, argument) => `switched: ${argument}` },
+  )
+  try {
+    w.send('start')
+    await settle()
+    w.steer('/native effort high')
+    await settle()
+    assert.deepEqual(w.fake.sessions[0]!.sent.map(({ input, mode }) => [mode, input.text]), [['turn', 'start']])
+    release()
+    await w.idle()
+    assert.equal(w.fake.sessions[0]!.sent.length, 1)
+    assert.deepEqual(shape(w.events).slice(-9), [
+      'step/end 1.2',
+      'turn/end 1 completed',
+      'turn/start 2',
+      'inbox next-step -1',
+      'step/start 2.1',
+      'user user "/native effort high"',
+      'assistant 2.1 ["switched: effort high\n\n"]',
+      'step/end 2.1',
+      'turn/end 2 completed',
+    ])
+  } finally {
+    await w.close()
+  }
+})
+
+test('a /native line whose handler fails still answers, with the failure', async () => {
+  const w = await agentWorld(reply(), {
+    control: async () => {
+      throw new Error('the catalog is gone')
+    },
+  })
+  try {
+    w.send('/native')
+    await w.idle()
+    assert.deepEqual(texts(w.events), ['/native: the catalog is gone\n\n'])
+    assert.deepEqual(w.errors, [])
+    assert.equal(shape(w.events).at(-1), 'turn/end 1 completed')
+  } finally {
+    await w.close()
+  }
+})
+
 test('a steer goes to the running native turn at once and shows where the harness takes it', async () => {
   let release!: () => void
   const w = await agentWorld((session, input, mode) => {

@@ -1,10 +1,11 @@
-/** Preset entry: gives the agents of one native preset the observation tool and the native `/permission`. */
+/** Preset entry: gives the agents of one native preset the observation tool and the commands `/permission` and `/native`. */
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from './index.ts'
 import { observationTool } from './bridge/observation.ts'
+import { NATIVE_COMMAND } from './native-command.ts'
 
 export const name = 'native-harness-preset'
 export const inject = ['tools', 'nativeHarness']
@@ -25,6 +26,13 @@ export function apply(ctx: Context, config: Config): void {
       description: 'Switch the native permission mode (a native mode id, or a dsh preset name for the nearest mode)',
       input: { hint: '<mode>' },
       handler: ({ agent, rawInput }) => scoped.nativeHarness.permission(agent, config.harness, rawInput),
+    })
+    // The settings dsh has no counterpart for: the native model and reasoning effort, and the native mode by its own id.
+    scoped.commands.register({
+      name: NATIVE_COMMAND,
+      description: 'Show or switch the native model, reasoning effort and permission mode',
+      input: { hint: 'model <id> [effort] | effort <id> | mode <id>' },
+      handler: ({ agent, rawInput }) => scoped.nativeHarness.native(agent, config.harness, rawInput),
     })
   })
 }

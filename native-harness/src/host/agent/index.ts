@@ -10,6 +10,8 @@
  *   when the agent is not already showing one.
  * - `steer` goes straight to the running native turn (`send(…, 'steer')`);
  *   its `user/message` is written when the harness starts its next call.
+ * - A message that is the `/native` command is answered by the host and never
+ *   sent: its reply is the turn's text. Steered, it waits for a turn of its own.
  * - `cancel` interrupts the native turn and closes the dsh turn at once; the
  *   stopped native turn's remaining output is dropped, and new input waits
  *   until it has ended.
@@ -45,6 +47,7 @@ import type { Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from 
 import type {} from '@deepseek-ai/dsh-tools'
 import { HARNESS_NAMES, PROVIDERS, type HarnessId, type NativeCommand } from '../../shared/types.ts'
 import { composeInput, isForwardable } from '../bridge/input.ts'
+import { nativeArgument } from '../native-command.ts'
 import { Deferred } from '../harness/channel.ts'
 import type { NativeCut, NativeEvent, NativeImage, NativeRef, NativeSession, SendReceipt } from '../harness/types.ts'
 import type { OpenedSession } from '../runtime.ts'
@@ -62,6 +65,8 @@ export interface NativeAgentDeps {
   /** Resolve a leading `/token` against the native catalog. */
   command(agent: Agent, token: string, signal: AbortSignal): Promise<NativeCommand | undefined>
   image(block: ImageBlock): NativeImage
+  /** Run a `/native` line a message carried; resolves to the text shown as its reply. */
+  control(agent: NativeAgent, argument: string): Promise<string>
   /** A dsh caller (`/model`) chose this model; the host applies it and then calls `modelChanged`. */
   selectModel(agent: NativeAgent, selection: ModelSelection): void
   /** The harness reported a model's context window. */
@@ -221,8 +226,9 @@ export class NativeAgent implements Agent {
     const afterStop = wakeup && this.phase.kind === 'running' && this.phase.stopped
     const resolved = afterStop ? 'next-turn' : target
     this.inbox.splice(resolved, Infinity, 0, [message])
-    if (resolved === 'next-step' && wakeup && turn && !turn.abort.signal.aborted && isForwardable(message.source))
-      void this.steerNow(turn, message)
+    // A `/native` line is not input for the running native turn: it stays pending and gets a turn of its own.
+    const steerable = isForwardable(message.source) && nativeArgument(message) === undefined
+    if (resolved === 'next-step' && wakeup && turn && !turn.abort.signal.aborted && steerable) void this.steerNow(turn, message)
     if (wakeup) this.wake(afterStop)
   }
 
@@ -421,9 +427,12 @@ export class NativeAgent implements Agent {
       const fresh = decision.messages.filter((message) => isForwardable(message.source) && !this.forwarded.has(message.id))
       // Notices and context only: nothing for the harness to run.
       if (!fresh.length) return (await this.finish(turn, { kind: 'completed' }), 'done')
+      const input = await this.answerCommands(turn, fresh)
+      // Only commands: their replies are the turn.
+      if (!input.length) return (await this.finish(turn, { kind: 'completed' }), 'done')
       const live = await this.live(signal)
       await this.drained(live, signal)
-      await this.deliver(live, turn, fresh, live.turnActive ? 'steer' : 'turn')
+      await this.deliver(live, turn, input, live.turnActive ? 'steer' : 'turn')
       turn.sent.resolve()
       await this.untilClosed(turn)
       return 'done'
@@ -440,6 +449,25 @@ export class NativeAgent implements Agent {
     } finally {
       turn.sent.resolve()
     }
+  }
+
+  /**
+   * Answer the `/native` lines among a turn's input and return the rest, which goes to the harness.
+   * A reply is shown as a notice: in the turn's first call, or as a call of its own when nothing else runs.
+   */
+  private async answerCommands(turn: OpenTurn, messages: readonly UserMessage[]): Promise<UserMessage[]> {
+    const rest: UserMessage[] = []
+    for (const message of messages) {
+      const argument = nativeArgument(message)
+      if (argument === undefined) {
+        rest.push(message)
+        continue
+      }
+      const reply = await this.deps.control(this, argument).catch((error: unknown) => `/native: ${errorChain(error)}`)
+      turn.abort.signal.throwIfAborted()
+      turn.writer.notice(reply)
+    }
+    return rest
   }
 
   /** Send messages as one native input; the harness then owns them. */

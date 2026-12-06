@@ -3,6 +3,7 @@ import { errorChain } from '@deepseek-ai/dsh-llm';
 import { createScope } from '@deepseek-ai/dsh-scope';
 import { HARNESS_NAMES, PROVIDERS } from "../../shared/types.js";
 import { composeInput, isForwardable } from "../bridge/input.js";
+import { nativeArgument } from "../native-command.js";
 import { Deferred } from "../harness/channel.js";
 import { NativeInbox } from "./inbox.js";
 import { Transcript } from "./transcript.js";
@@ -101,7 +102,9 @@ export class NativeAgent {
         const afterStop = wakeup && this.phase.kind === 'running' && this.phase.stopped;
         const resolved = afterStop ? 'next-turn' : target;
         this.inbox.splice(resolved, Infinity, 0, [message]);
-        if (resolved === 'next-step' && wakeup && turn && !turn.abort.signal.aborted && isForwardable(message.source))
+        // A `/native` line is not input for the running native turn: it stays pending and gets a turn of its own.
+        const steerable = isForwardable(message.source) && nativeArgument(message) === undefined;
+        if (resolved === 'next-step' && wakeup && turn && !turn.abort.signal.aborted && steerable)
             void this.steerNow(turn, message);
         if (wakeup)
             this.wake(afterStop);
@@ -303,9 +306,13 @@ export class NativeAgent {
             // Notices and context only: nothing for the harness to run.
             if (!fresh.length)
                 return (await this.finish(turn, { kind: 'completed' }), 'done');
+            const input = await this.answerCommands(turn, fresh);
+            // Only commands: their replies are the turn.
+            if (!input.length)
+                return (await this.finish(turn, { kind: 'completed' }), 'done');
             const live = await this.live(signal);
             await this.drained(live, signal);
-            await this.deliver(live, turn, fresh, live.turnActive ? 'steer' : 'turn');
+            await this.deliver(live, turn, input, live.turnActive ? 'steer' : 'turn');
             turn.sent.resolve();
             await this.untilClosed(turn);
             return 'done';
@@ -326,6 +333,24 @@ export class NativeAgent {
         finally {
             turn.sent.resolve();
         }
+    }
+    /**
+     * Answer the `/native` lines among a turn's input and return the rest, which goes to the harness.
+     * A reply is shown as a notice: in the turn's first call, or as a call of its own when nothing else runs.
+     */
+    async answerCommands(turn, messages) {
+        const rest = [];
+        for (const message of messages) {
+            const argument = nativeArgument(message);
+            if (argument === undefined) {
+                rest.push(message);
+                continue;
+            }
+            const reply = await this.deps.control(this, argument).catch((error) => `/native: ${errorChain(error)}`);
+            turn.abort.signal.throwIfAborted();
+            turn.writer.notice(reply);
+        }
+        return rest;
     }
     /** Send messages as one native input; the harness then owns them. */
     async deliver(live, turn, messages, mode) {

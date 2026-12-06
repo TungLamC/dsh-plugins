@@ -52,6 +52,7 @@ import { CodexHarness } from "./harness/codex/index.js";
 import { AntigravityHarness } from "./harness/antigravity/index.js";
 import { agyConnector } from "./harness/antigravity/connection.js";
 import { dshInteractions } from "./interactions.js";
+import { nativeCommand } from "./native-command.js";
 import { mirrorPreset, permissionCommand } from "./permissions.js";
 import { installRoute } from "./route.js";
 import { SessionRuntime } from "./runtime.js";
@@ -281,6 +282,7 @@ let NativeHarness = (() => {
                 prepare,
                 command: (agent, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
                 image,
+                control: async (agent, argument) => (await this.native(agent, harness, argument)).text,
                 selectModel: (agent, selection) => void this.select(agent.id, { model: selection.model, ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {}) }).catch((error) => log(`model pick: ${String(error)}`)),
                 contextWindow: (model, window) => this.catalogs.noteWindow(harness, model, window),
                 saveRef: (agent, ref) => this.runtime.saveRef(agent.id, harness, ref),
@@ -485,6 +487,17 @@ let NativeHarness = (() => {
                     return { ...(mode ? { mode } : {}), ...(catalog ? { modes: catalog.modes } : {}) };
                 },
                 select: (mode) => this.select(agent.id, { mode }),
+            });
+        }
+        /** `/native` in a native session: the preset entry registers it as a command, and a NativeAgent answers it in a message. */
+        native(agent, harness, argument) {
+            return nativeCommand(argument, {
+                harness,
+                view: async () => {
+                    const view = await this.view(agent.id);
+                    return { settings: view?.settings ?? {}, ...(view?.catalog ? { models: view.catalog.models, modes: view.catalog.modes } : {}) };
+                },
+                select: (change) => this.select(agent.id, change),
             });
         }
         async tasks(sessionId) {

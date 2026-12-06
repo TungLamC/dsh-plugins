@@ -1,4 +1,4 @@
-/** The preset entry against dsh's installed command registry: where its `/permission` applies. */
+/** The preset entry against dsh's installed command registry: where its commands apply. */
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { Service, type Context } from '@deepseek-ai/cordis'
@@ -7,7 +7,7 @@ import Commands, { type CommandInvocation } from '@deepseek-ai/dsh-commands'
 import * as Preset from '../src/host/preset.ts'
 import { agentWorld, settle } from './agent-support.ts'
 
-test("the preset entry's /permission shadows dsh's own for the preset's agents only", async () => {
+test("the preset entry's /permission shadows dsh's own, and its /native exists, for the preset's agents only", async () => {
   const world = await agentWorld()
   const { ctx, agent } = world
   const calls: unknown[][] = []
@@ -23,6 +23,10 @@ test("the preset entry's /permission shadows dsh's own for the preset's agents o
     async permission(target: Agent, harness: string, argument: string) {
       calls.push([target, harness, argument])
       return { kind: 'success' as const, text: 'native' }
+    }
+    async native(target: Agent, harness: string, argument: string) {
+      calls.push(['native', target, harness, argument])
+      return { kind: 'success' as const, text: 'model fable' }
     }
   }
   await ctx.plugin(Commands)
@@ -48,7 +52,15 @@ test("the preset entry's /permission shadows dsh's own for the preset's agents o
   const result = await scoped!.handler(invocation)
   assert.deepEqual(result, { kind: 'success', text: 'native' })
   assert.deepEqual(calls, [[agent, 'codex', ' danger-full-access']])
+
+  // `/native` exists only in the preset's scope.
+  assert.equal(ctx.commands.find(other, 'native'), undefined)
+  const native = ctx.commands.find(agent, 'native')
+  assert.deepEqual(await native!.handler({ ...invocation, rawInput: ' model fable' }), { kind: 'success', text: 'model fable' })
+  assert.deepEqual(calls.at(-1), ['native', agent, 'codex', ' model fable'])
+
   await world.close()
-  // The command leaves with the scope.
+  // The commands leave with the scope.
   assert.equal(ctx.commands.find(agent, 'permission')?.description, "dsh's own")
+  assert.equal(ctx.commands.find(agent, 'native'), undefined)
 })

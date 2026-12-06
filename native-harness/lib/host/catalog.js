@@ -1,5 +1,5 @@
-/** Names dsh claims before a prompt is sent: the client `/model` popup and Host commands of every session. */
-const RESERVED = new Set(['model', 'permission', 'export', 'feedback']);
+/** Names taken before a prompt reaches the harness: the client `/model` popup, Host commands of every session, and the plugin's own `/native`. */
+const RESERVED = new Set(['model', 'permission', 'export', 'feedback', 'native']);
 const FRESH_MS = 60_000;
 export class Catalogs {
     cache = new Map();
