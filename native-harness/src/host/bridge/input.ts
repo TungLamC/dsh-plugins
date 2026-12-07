@@ -1,6 +1,6 @@
 /** Which dsh messages are user input for the native harness, and how they become one NativeInput. */
-import type { ContentBlock, ImageBlock, RequestMessage } from '@deepseek-ai/dsh-llm'
-import { object, text } from '../../shared/types.ts'
+import { fileHandleText, type ContentBlock, type FileBlock, type ImageBlock, type RequestMessage } from '@deepseek-ai/dsh-llm'
+import { object } from '../../shared/types.ts'
 import type { NativeCommand } from '../../shared/types.ts'
 import type { NativeImage, NativeInput } from '../harness/types.ts'
 
@@ -36,13 +36,36 @@ export function pendingInputs(messages: readonly RequestMessage[]): PendingInput
   return result
 }
 
+/**
+ * The text that stands for a file in a native input: the one dsh gives its own
+ * agents, naming the file, its size and where the stored copy is. The harness
+ * runs on the host, so the path is the host's. A file the store has no path
+ * for, or whose reference it refuses, still gets its text, which then says the
+ * file cannot be read here.
+ */
+export function fileText(ref: FileBlock['attachment'], hostPath: (ref: FileBlock['attachment']) => string | undefined): string {
+  let path: string | undefined
+  try {
+    path = hostPath(ref)
+  } catch {
+    path = undefined
+  }
+  return fileHandleText(ref, path)
+}
+
 export interface InputParts {
   image(block: ImageBlock): NativeImage
+  /** The text that stands for a file, see `fileText`. */
+  file(block: FileBlock): string
   /** Resolve a leading `/token` against the native catalog. */
   command(token: string): Promise<NativeCommand | undefined>
 }
 
-/** Join pending messages into one native input; a leading `/token` of the first text may pick a native command. */
+/**
+ * Join pending messages into one native input; a leading `/token` of the first text may pick a native command.
+ * A message's files follow its text, wherever the composer put them: the person's words lead, and a command
+ * typed with a file is still a command.
+ */
 export async function composeInput(
   id: string,
   inputs: readonly PendingInput[],
@@ -52,20 +75,23 @@ export async function composeInput(
   const images: NativeImage[] = []
   for (const input of inputs) {
     const chunks: string[] = []
+    const files: string[] = []
     for (const block of input.content) {
       if (block.type === 'text') chunks.push(block.text)
       else if (block.type === 'image') images.push(parts.image(block))
-      else if (block.type === 'file') chunks.push(text(object(block.attachment).path))
+      else if (block.type === 'file') files.push(parts.file(block))
     }
     const joined = chunks.join('')
     if (joined) texts.push(joined)
+    texts.push(...files)
   }
   let body = texts.join('\n\n')
   let command: NativeCommand | undefined
   const match = /^\/(\S+)(?:[ \t]+|\n|$)([\s\S]*)$/.exec(body)
   if (match) {
     command = await parts.command(match[1]!)
-    if (command) body = match[2]!
+    // What follows the command may start on a later line (its files do).
+    if (command) body = match[2]!.replace(/^\n+/, '')
   }
   return { id, text: body, images, ...(command ? { command } : {}) }
 }

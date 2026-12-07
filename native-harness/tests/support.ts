@@ -118,6 +118,7 @@ export async function world(
     image: () => {
       throw new Error('no images in tests')
     },
+    file: (block) => `[file ${block.attachment.name}]`,
     contextWindow: () => {},
     startTurn: (agent) =>
       agent.followup(

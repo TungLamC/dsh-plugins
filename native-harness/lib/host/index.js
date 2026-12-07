@@ -44,6 +44,7 @@ import { HARNESS_NAMES, PROVIDERS, harnessOfPreset, harnessOfProvider, withChang
 import { REMOTE, SERVICE } from "../shared/wire.js";
 import { NativeAgent } from "./agent/index.js";
 import { createTurnBridge } from "./bridge/index.js";
+import { fileText } from "./bridge/input.js";
 import { callIdOf } from "./bridge/steps.js";
 import { checkEndpoints, Config } from "./config.js";
 import { liveChange, resolveSettings } from "./settings.js";
@@ -240,6 +241,7 @@ let NativeHarness = (() => {
                 ...(ctx.attachments.imageHostPath(block.attachment) ? { path: ctx.attachments.imageHostPath(block.attachment) } : {}),
                 read: async (signal) => (await ctx.attachments.readImage(block.attachment, signal)).data,
             });
+            const file = (block) => fileText(block.attachment, (ref) => ctx.attachments.fileHostPath(ref));
             // dsh's preset of a session follows its native mode: when the native session opens, and at each change of the mode.
             const prepare = async (agent) => {
                 const harness = this.harnessOf(agent);
@@ -264,6 +266,7 @@ let NativeHarness = (() => {
                 committed: (id, harness, seq, cut) => this.runtime.committed(id, harness, seq, cut),
                 command: (agent, harness, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
                 image,
+                file,
                 contextWindow: (provider, model, window) => {
                     const harness = harnessOfProvider(provider);
                     if (harness)
@@ -289,6 +292,7 @@ let NativeHarness = (() => {
                 prepare,
                 command: (agent, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
                 image,
+                file,
                 control: async (agent, argument) => (await this.native(agent, harness, argument)).text,
                 selectModel: (agent, selection) => void this.select(agent.id, { model: selection.model, ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {}) }).catch((error) => log(`model pick: ${String(error)}`)),
                 contextWindow: (model, window) => this.catalogs.noteWindow(harness, model, window),

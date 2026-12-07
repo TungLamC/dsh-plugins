@@ -84,6 +84,7 @@ export async function agentWorld(
     image: () => {
       throw new Error('no images in tests')
     },
+    file: (block) => `[file ${block.attachment.name}]`,
     selectModel: (agent, selection) => {
       selected.push(selection)
       void runtime.live(agent.id).then(async (native) => {

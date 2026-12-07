@@ -65,6 +65,7 @@ export function createTurnBridge(deps) {
         try {
             const input = await composeInput(ids[0] ?? randomUUID(), inputs, {
                 image: deps.image,
+                file: deps.file,
                 command: (token) => deps.command(agent, harness, token, signal),
             });
             // A step cancelled while its input was being prepared must not start native work.

@@ -24,6 +24,7 @@ import {
   LlmAdapter,
   ToolCallId,
   type ContextFormed,
+  type FileBlock,
   type GenerateOptions,
   type ImageBlock,
   type LlmResolvedModelInfo,
@@ -51,6 +52,7 @@ import {
 import { REMOTE, SERVICE } from '../shared/wire.ts'
 import { NativeAgent, type NativeAgentDeps } from './agent/index.ts'
 import { createTurnBridge, type TurnBridge, type TurnReason } from './bridge/index.ts'
+import { fileText } from './bridge/input.ts'
 import { callIdOf } from './bridge/steps.ts'
 import { checkEndpoints, Config, type ClaudeEndpoint } from './config.ts'
 import { liveChange, resolveSettings } from './settings.ts'
@@ -235,6 +237,7 @@ export default class NativeHarness extends TypertRemoteService {
       ...(ctx.attachments.imageHostPath(block.attachment) ? { path: ctx.attachments.imageHostPath(block.attachment)! } : {}),
       read: async (signal: AbortSignal) => (await ctx.attachments.readImage(block.attachment, signal)).data,
     })
+    const file = (block: FileBlock) => fileText(block.attachment, (ref) => ctx.attachments.fileHostPath(ref))
     // dsh's preset of a session follows its native mode: when the native session opens, and at each change of the mode.
     const prepare = async (agent: Agent) => {
       const harness = this.harnessOf(agent)
@@ -258,6 +261,7 @@ export default class NativeHarness extends TypertRemoteService {
       command: (agent, harness, token, signal) =>
         this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
       image,
+      file,
       contextWindow: (provider, model, window) => {
         const harness = harnessOfProvider(provider)
         if (harness) this.catalogs.noteWindow(harness, model, window)
@@ -285,6 +289,7 @@ export default class NativeHarness extends TypertRemoteService {
       prepare,
       command: (agent, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
       image,
+      file,
       control: async (agent, argument) => (await this.native(agent, harness, argument)).text,
       selectModel: (agent, selection) =>
         void this.select(agent.id, { model: selection.model, ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {}) }).catch(

@@ -41,7 +41,7 @@ import {
   type ModelSelection,
   type PreStepDecision,
 } from '@deepseek-ai/dsh-agent'
-import { errorChain, type ImageBlock, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
+import { errorChain, type FileBlock, type ImageBlock, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import type { Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
@@ -65,6 +65,7 @@ export interface NativeAgentDeps {
   /** Resolve a leading `/token` against the native catalog. */
   command(agent: Agent, token: string, signal: AbortSignal): Promise<NativeCommand | undefined>
   image(block: ImageBlock): NativeImage
+  file(block: FileBlock): string
   /** Run a `/native` line a message carried; resolves to the text shown as its reply. */
   control(agent: NativeAgent, argument: string): Promise<string>
   /** A dsh caller (`/model`) chose this model; the host applies it and then calls `modelChanged`. */
@@ -478,7 +479,7 @@ export class NativeAgent implements Agent {
       const input = await composeInput(
         messages[0]!.id,
         messages.map((message) => ({ id: message.id, content: message.content })),
-        { image: this.deps.image, command: (token) => this.deps.command(this, token, signal) },
+        { image: this.deps.image, file: this.deps.file, command: (token) => this.deps.command(this, token, signal) },
       )
       // Stopped while the input was being prepared: nothing may reach the harness.
       signal.throwIfAborted()

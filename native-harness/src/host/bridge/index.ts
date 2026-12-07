@@ -14,7 +14,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { GenerateOptions, ImageBlock, StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm'
+import type { FileBlock, GenerateOptions, ImageBlock, StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ActivityArgs, ActivityOutcome } from '../../shared/activity.ts'
@@ -40,6 +40,7 @@ export interface BridgeDeps {
   committed(sessionId: string, harness: HarnessId, seq: number, cut: NativeCut): Promise<void>
   command(agent: Agent, harness: HarnessId, token: string, signal: AbortSignal): Promise<NativeCommand | undefined>
   image(block: ImageBlock): NativeImage
+  file(block: FileBlock): string
   contextWindow(provider: string, model: string, window: number): void
   /**
    * Open a dsh turn to show native work no dsh step is waiting for: `continued`
@@ -115,6 +116,7 @@ export function createTurnBridge(deps: BridgeDeps): TurnBridge {
     try {
       const input = await composeInput(ids[0] ?? randomUUID(), inputs, {
         image: deps.image,
+        file: deps.file,
         command: (token) => deps.command(agent, harness, token, signal),
       })
       // A step cancelled while its input was being prepared must not start native work.

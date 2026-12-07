@@ -358,7 +358,7 @@ export class NativeAgent {
         for (const message of messages)
             this.forwarded.set(message.id, 'sending');
         try {
-            const input = await composeInput(messages[0].id, messages.map((message) => ({ id: message.id, content: message.content })), { image: this.deps.image, command: (token) => this.deps.command(this, token, signal) });
+            const input = await composeInput(messages[0].id, messages.map((message) => ({ id: message.id, content: message.content })), { image: this.deps.image, file: this.deps.file, command: (token) => this.deps.command(this, token, signal) });
             // Stopped while the input was being prepared: nothing may reach the harness.
             signal.throwIfAborted();
             const receipt = await live.session.send(input, mode, signal);
