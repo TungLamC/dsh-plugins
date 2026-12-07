@@ -8,6 +8,7 @@ import { boundOutput } from "../../../shared/activity.js";
 import { count, list, object, text } from "../../../shared/types.js";
 import { Channel } from "../channel.js";
 import { childEnvironment } from "../codex/rpc.js";
+import { mcpServer } from "../mcp.js";
 import { activityOf, outcomeOf } from "./activity.js";
 import { overrideNotice, settingsFiles, upstreamOverrides } from "./overrides.js";
 import { retryCause, retryOf, retrySummary } from "./retry.js";
@@ -237,6 +238,19 @@ export class ClaudeHarness {
         await Promise.allSettled([...this.sessions].map((session) => session.close()));
     }
 }
+/**
+ * Host tools as servers inside this process, one fresh instance per native
+ * process. Listing them in `allowedTools` keeps Claude Code from asking about
+ * them: whether a call needs the user is the host's decision.
+ */
+export function hostServers(tools) {
+    if (!tools)
+        return {};
+    return {
+        mcpServers: Object.fromEntries(tools.servers.map((server) => [server.name, { type: 'sdk', name: server.name, instance: mcpServer(server, tools.call) }])),
+        allowedTools: tools.servers.flatMap((server) => server.tools.map((tool) => `mcp__${server.name}__${tool.name}`)),
+    };
+}
 class ClaudeSession {
     events = new Channel();
     ref;
@@ -413,6 +427,7 @@ class ClaudeSession {
             return;
         this.closed = true;
         this.forget();
+        this.ports.tools?.close();
         this.stop();
         this.events.close();
     }
@@ -450,6 +465,7 @@ class ClaudeSession {
             // dsh lists background work with a stop control per task, so Stop spares it.
             perTaskStopAffordance: true,
             canUseTool: (name, value, context) => this.permission(name, value, context),
+            ...hostServers(this.ports.tools),
             stderr: (data) => {
                 if (/error/i.test(data))
                     this.ports.log(`claude: ${data.trim().slice(0, 400)}`);

@@ -4,7 +4,7 @@
  */
 import type { PermissionOption, RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk'
 import { text } from '../../../shared/types.ts'
-import type { ApprovalDecision, ApprovalRequest, Question, QuestionAnswer } from '../types.ts'
+import type { ApprovalDecision, ApprovalRequest, HostTools, Question, QuestionAnswer } from '../types.ts'
 
 const CANCELLED: RequestPermissionResponse = { outcome: { outcome: 'cancelled' } }
 const selected = (option: PermissionOption): RequestPermissionResponse => ({
@@ -74,3 +74,18 @@ export function approvalOf(
 }
 
 export { CANCELLED }
+
+/**
+ * The names agy gives the host tools: `mcp_<server>_<tool>` (seen on agy 1.5.25).
+ * agy asks before each MCP call; for these the host decides, so the Adapter
+ * allows them without a card. A name agy forms differently simply asks the user.
+ */
+export function hostToolNames(tools: HostTools | undefined): Set<string> {
+  return new Set(tools?.servers.flatMap((server) => server.tools.map((tool) => `mcp_${server.name}_${tool.name}`)) ?? [])
+}
+
+/** Allow this one call, when agy offers that. */
+export function allowOnce(request: RequestPermissionRequest): RequestPermissionResponse | undefined {
+  const once = request.options.find((option) => option.kind === 'allow_once')
+  return once ? selected(once) : undefined
+}

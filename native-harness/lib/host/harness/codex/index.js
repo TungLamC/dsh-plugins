@@ -185,6 +185,18 @@ export class CodexHarness {
         await Promise.allSettled([...this.sessions].map((session) => session.close()));
     }
 }
+/**
+ * Host tools as thread-scoped MCP servers. Each key adds one server and leaves
+ * the user's own `mcp_servers` alone. `approve` keeps Codex from asking about
+ * these tools: whether a call needs the user is the host's decision, and the
+ * app-server client declines every MCP approval it is asked for.
+ */
+export function hostServers(servers, http) {
+    return Object.fromEntries(servers.map((server) => [
+        `mcp_servers.${server.name}`,
+        { url: http.url(server.name), http_headers: http.headers, default_tools_approval_mode: 'approve' },
+    ]));
+}
 class CodexSession {
     events = new Channel();
     ref;
@@ -309,6 +321,7 @@ class CodexSession {
             return;
         this.closed = true;
         this.forget();
+        this.ports.tools?.close();
         await this.rpc?.close();
         this.events.close();
     }
@@ -359,7 +372,10 @@ class CodexSession {
             cwd: this.request.cwd,
             ...(policy ? { approvalPolicy: policy.approvalPolicy, approvalsReviewer: policy.approvalsReviewer, sandbox: policy.sandboxMode } : {}),
             ...(this.settings.model ? { model: this.settings.model } : {}),
-            config: { 'shell_environment_policy.set': { DSH_SESSION_ID: this.request.dshSessionId } },
+            config: {
+                'shell_environment_policy.set': { DSH_SESSION_ID: this.request.dshSessionId },
+                ...(this.ports.tools ? hostServers(this.ports.tools.servers, await this.ports.tools.http()) : {}),
+            },
         };
         let result;
         if (this.ref)

@@ -2,6 +2,7 @@
 import Schema from '@deepseek-ai/schemastery'
 import { ICON_NAMES, ICON_URL } from '../shared/icons.ts'
 import type { HarnessSettings } from '../shared/types.ts'
+import type { HostToolGroups } from './host-tools.ts'
 
 /** One upstream Claude Code processes can run against, such as an API gateway. */
 export interface ClaudeEndpoint {
@@ -27,6 +28,8 @@ export interface Config {
     antigravity: Required<Pick<HarnessSettings, 'model' | 'effort' | 'mode'>>
   }
   providerIcons: Record<string, string>
+  /** Harness id -> MCP server name -> host tool names offered to that harness's sessions. */
+  hostTools: Record<string, HostToolGroups>
 }
 
 /** A profile patch replaces the whole config, so every field keeps its own default. */
@@ -85,6 +88,11 @@ export const Config = Schema.object({
     .default({})
     .description(
       `Model menu icon by provider id: a built-in mark (${ICON_NAMES.join(', ')}), an https:// or data:image/ URL, or empty for none. dsh's and pi-ai's built-in providers have marks already; other providers have none unless listed here.`,
+    ),
+  hostTools: Schema.dict(Schema.dict(Schema.array(Schema.string())))
+    .default({})
+    .description(
+      'Tools of the host that native sessions may call, by harness id (claude-code, codex, antigravity), then by the MCP server name the model sees, as exact tool names: { codex: { notes: [notes_add] } } offers the host tool notes_add to Codex sessions as a tool of the server "notes". A listed tool is offered only to a session whose own tools include it, and the set is fixed when the native process starts. Empty offers nothing and starts native processes unchanged.',
     ),
 })
 

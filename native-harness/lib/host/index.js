@@ -33,11 +33,12 @@ var __esDecorate = (this && this.__esDecorate) || function (ctor, descriptorIn, 
     done = true;
 };
 /** Composition root: builds the Modules, wires them to dsh, and serves the plugin Remote methods. */
+import { randomUUID } from 'node:crypto';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { accessSync, constants } from 'node:fs';
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { credentialRef } from '@deepseek-ai/dsh-credentials';
-import { boundContextSummary, createUserMessage, LlmAdapter, } from '@deepseek-ai/dsh-llm';
+import { boundContextSummary, createUserMessage, LlmAdapter, ToolCallId, } from '@deepseek-ai/dsh-llm';
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session';
 import { HARNESS_NAMES, PROVIDERS, harnessOfPreset, harnessOfProvider, withChange, } from "../shared/types.js";
 import { REMOTE, SERVICE } from "../shared/wire.js";
@@ -51,6 +52,8 @@ import { ClaudeHarness } from "./harness/claude/index.js";
 import { CodexHarness } from "./harness/codex/index.js";
 import { AntigravityHarness } from "./harness/antigravity/index.js";
 import { agyConnector } from "./harness/antigravity/connection.js";
+import { McpEndpoint } from "./harness/mcp.js";
+import { checkHostTools, hostTools } from "./host-tools.js";
 import { dshInteractions } from "./interactions.js";
 import { nativeCommand } from "./native-command.js";
 import { mirrorPreset, permissionCommand } from "./permissions.js";
@@ -165,9 +168,12 @@ let NativeHarness = (() => {
         terminal;
         log;
         lifetime = new AbortController();
+        /** Serves host tools to harnesses that take MCP servers by URL; listens only once a session needs it. */
+        mcp = new McpEndpoint();
         constructor(ctx, config) {
             super(ctx, SERVICE);
             checkEndpoints(config);
+            checkHostTools(config.hostTools, Object.keys(HARNESS_NAMES));
             this.host = ctx;
             this.defaults = config.defaults;
             this.idleMinutes = config.idleMinutes;
@@ -211,6 +217,7 @@ let NativeHarness = (() => {
                         }),
                         signal: this.lifetime.signal,
                         log,
+                        ...portOf(hostTools({ groups: config.hostTools[harness], source: toolSource(ctx, agent), endpoint: this.mcp, log })),
                     };
                 },
                 // Validates the directory first; a removed worktree falls back to the project by dsh's rules.
@@ -339,6 +346,7 @@ let NativeHarness = (() => {
                 this.lifetime.abort();
                 await this.runtime.closeAll();
                 await Promise.allSettled(Object.values(this.harnesses).map((harness) => harness.close()));
+                await this.mcp.close();
                 await this.store.close();
             });
         }
@@ -552,4 +560,41 @@ function turnNotice(name, reason) {
         case 'native':
             return `${name} continued without new input, e.g. after a background task finished. / ${name} 在没有新输入的情况下继续了，比如后台任务结束后。`;
     }
+}
+/** `tools` only when there is something to offer: an absent port leaves a native process exactly as it was. */
+function portOf(tools) {
+    return tools ? { tools } : {};
+}
+/**
+ * One session's view of dsh's tool registry. A call goes through the whole tool
+ * pipeline as that session's agent: policies, guards and approval apply as for a
+ * call the dsh model makes. It is not written to the session log; the native
+ * harness reports the call itself.
+ */
+function toolSource(ctx, agent) {
+    const registry = ctx.get('tools');
+    return {
+        definition: (name) => {
+            try {
+                return registry?.get(name, agent);
+            }
+            catch {
+                return undefined;
+            }
+        },
+        execute: async (name, args, signal) => {
+            if (!registry)
+                return { isError: true, text: 'This dsh has no tool registry.' };
+            const batch = await registry.execute({
+                calls: [{ type: 'tool-call', id: ToolCallId(`host-${randomUUID()}`), name, arguments: JSON.stringify(args ?? {}) }],
+                signal,
+                agent,
+            });
+            const result = batch.results[0]?.result;
+            if (!result)
+                return { isError: true, text: `${name} returned nothing.` };
+            const text = result.content.map((block) => (block.type === 'text' ? block.text : `[${block.type}]`)).join('\n');
+            return { isError: result.isError === true, text };
+        },
+    };
 }

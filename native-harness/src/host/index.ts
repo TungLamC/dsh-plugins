@@ -1,4 +1,5 @@
 /** Composition root: builds the Modules, wires them to dsh, and serves the plugin Remote methods. */
+import { randomUUID } from 'node:crypto'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { accessSync, constants } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
@@ -14,12 +15,14 @@ import type {} from '@deepseek-ai/dsh-user-questions'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import {
   boundContextSummary,
   createUserMessage,
   LlmAdapter,
+  ToolCallId,
   type ContextFormed,
   type GenerateOptions,
   type ImageBlock,
@@ -57,6 +60,9 @@ import { CodexHarness } from './harness/codex/index.ts'
 import { AntigravityHarness } from './harness/antigravity/index.ts'
 import { agyConnector } from './harness/antigravity/connection.ts'
 import type { Harness } from './harness/types.ts'
+import { McpEndpoint } from './harness/mcp.ts'
+import { checkHostTools, hostTools, type HostToolSource } from './host-tools.ts'
+import type { HostTools } from './harness/types.ts'
 import { dshInteractions } from './interactions.ts'
 import { nativeCommand } from './native-command.ts'
 import { mirrorPreset, permissionCommand, type CommandOutcome } from './permissions.ts'
@@ -153,10 +159,13 @@ export default class NativeHarness extends TypertRemoteService {
   private readonly terminal: TerminalDeps
   private readonly log: (message: string) => void
   private readonly lifetime = new AbortController()
+  /** Serves host tools to harnesses that take MCP servers by URL; listens only once a session needs it. */
+  private readonly mcp = new McpEndpoint()
 
   constructor(ctx: Context, config: Config) {
     super(ctx, SERVICE)
     checkEndpoints(config)
+    checkHostTools(config.hostTools, Object.keys(HARNESS_NAMES))
     this.host = ctx
     this.defaults = config.defaults
     this.idleMinutes = config.idleMinutes
@@ -200,6 +209,7 @@ export default class NativeHarness extends TypertRemoteService {
           }),
           signal: this.lifetime.signal,
           log,
+          ...portOf(hostTools({ groups: config.hostTools[harness], source: toolSource(ctx, agent), endpoint: this.mcp, log })),
         }
       },
       // Validates the directory first; a removed worktree falls back to the project by dsh's rules.
@@ -338,6 +348,7 @@ export default class NativeHarness extends TypertRemoteService {
       this.lifetime.abort()
       await this.runtime.closeAll()
       await Promise.allSettled(Object.values(this.harnesses).map((harness) => harness.close()))
+      await this.mcp.close()
       await this.store.close()
     })
   }
@@ -561,5 +572,41 @@ function turnNotice(name: string, reason: TurnReason): string {
       return `${name} is now handling a message sent earlier. / ${name} 正在处理之前发送、还没处理的消息。`
     case 'native':
       return `${name} continued without new input, e.g. after a background task finished. / ${name} 在没有新输入的情况下继续了，比如后台任务结束后。`
+  }
+}
+
+/** `tools` only when there is something to offer: an absent port leaves a native process exactly as it was. */
+function portOf(tools: HostTools | undefined): { tools?: HostTools } {
+  return tools ? { tools } : {}
+}
+
+/**
+ * One session's view of dsh's tool registry. A call goes through the whole tool
+ * pipeline as that session's agent: policies, guards and approval apply as for a
+ * call the dsh model makes. It is not written to the session log; the native
+ * harness reports the call itself.
+ */
+function toolSource(ctx: Context, agent: Agent): HostToolSource {
+  const registry = ctx.get('tools')
+  return {
+    definition: (name) => {
+      try {
+        return registry?.get(name, agent)
+      } catch {
+        return undefined
+      }
+    },
+    execute: async (name, args, signal) => {
+      if (!registry) return { isError: true, text: 'This dsh has no tool registry.' }
+      const batch = await registry.execute({
+        calls: [{ type: 'tool-call', id: ToolCallId(`host-${randomUUID()}`), name, arguments: JSON.stringify(args ?? {}) }],
+        signal,
+        agent,
+      })
+      const result = batch.results[0]?.result
+      if (!result) return { isError: true, text: `${name} returned nothing.` }
+      const text = result.content.map((block) => (block.type === 'text' ? block.text : `[${block.type}]`)).join('\n')
+      return { isError: result.isError === true, text }
+    },
   }
 }

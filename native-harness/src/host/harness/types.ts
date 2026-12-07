@@ -28,6 +28,12 @@
  *    without interrupting the main turn, and `interrupt` spares them.
  * 11. `endpoint` reports the endpoint id each native process starts on, once
  *    per start, before that start's output.
+ * 12. `SessionPorts.tools`, when present, is everything of the host the model
+ *    may call: the Adapter offers exactly those tools under those server and
+ *    tool names, for the whole life of the native session, and lets the host
+ *    decide about approval (the harness itself asks nothing for them). An
+ *    Adapter that cannot offer them says so through `ports.log`. Without the
+ *    port the native process starts exactly as it did before the port existed.
  */
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { Activity, ActivityOutcome } from '../../shared/activity.ts'
@@ -90,8 +96,44 @@ export interface OpenRequest {
   lastEndpoint?: string
 }
 
+/** One host tool as the model sees it. */
+export interface HostTool {
+  name: string
+  description: string
+  /** JSON Schema object of the arguments. */
+  inputSchema: Record<string, unknown>
+}
+/** A named group of host tools: one MCP server. */
+export interface HostToolServer {
+  name: string
+  tools: HostTool[]
+}
+export interface HostToolResult {
+  text: string
+  isError: boolean
+}
+/** Run one tool of one server. Unknown names and failures come back as an error result, never a throw. */
+export type HostToolCall = (server: string, tool: string, args: unknown, signal: AbortSignal) => Promise<HostToolResult>
+/** Where the servers answer over HTTP on the loopback interface. */
+export interface HostToolsHttp {
+  url(server: string): string
+  /** Sent with every request; the endpoint refuses requests without them. */
+  headers: Record<string, string>
+}
+export interface HostTools {
+  /** Never empty, and no server is empty. */
+  readonly servers: readonly HostToolServer[]
+  readonly call: HostToolCall
+  /** The same servers over HTTP, for a harness that cannot host a server in its own process. */
+  http(): Promise<HostToolsHttp>
+  /** Stop serving over HTTP; the Adapter calls it when the native session closes. */
+  close(): void
+}
+
 export interface SessionPorts {
   readonly interactions: Interactions
+  /** Host tools the model may call (invariant 12); absent when none are configured for this session. */
+  readonly tools?: HostTools
   /** Aborted when the plugin unloads. */
   readonly signal: AbortSignal
   readonly log: (message: string) => void

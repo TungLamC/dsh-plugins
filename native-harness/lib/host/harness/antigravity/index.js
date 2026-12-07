@@ -2,7 +2,7 @@ import { withChange } from "../../../shared/types.js";
 import { Channel } from "../channel.js";
 import { acpError } from "./connection.js";
 import { AcpTurn, isContent, turnUsage } from "./events.js";
-import { answerOf, approvalOf, CANCELLED, isQuestion, questionOf } from "./permission.js";
+import { allowOnce, answerOf, approvalOf, CANCELLED, hostToolNames, isQuestion, questionOf } from "./permission.js";
 const NATIVE_QUIET_MS = 8_000;
 /** A native turn whose tools never end (e.g. a server) ends after this much silence. */
 const NATIVE_SILENT_MS = 60_000;
@@ -254,6 +254,7 @@ class AntigravitySession {
             return;
         this.closed = true;
         this.hooks.forget();
+        this.ports.tools?.close();
         clearTimeout(this.quiet);
         this.withdrawAsks();
         this.background.clear();
@@ -295,19 +296,37 @@ class AntigravitySession {
         });
         return ready;
     }
+    /**
+     * Host tools as HTTP MCP servers. agy connects to servers given by URL without
+     * advertising `mcpCapabilities.http` (1.5.25 reports no MCP capabilities at all),
+     * so the capability is not consulted.
+     */
+    async hostServers() {
+        const tools = this.ports.tools;
+        if (!tools)
+            return [];
+        const http = await tools.http();
+        return tools.servers.map((server) => ({
+            type: 'http',
+            name: server.name,
+            url: http.url(server.name),
+            headers: Object.entries(http.headers).map(([name, value]) => ({ name, value })),
+        }));
+    }
     async establish(link) {
         const { cwd, origin } = this.request;
         if (origin.kind === 'copy')
             throw new Error('Antigravity sessions cannot take over another conversation');
+        const mcpServers = await this.hostServers();
         let sessionId;
         if (this.ref) {
             sessionId = this.ref.id;
             if (link.capabilities.sessionCapabilities?.resume)
-                this.options = (await link.agent.request('session/resume', { sessionId, cwd, mcpServers: [] })).configOptions ?? [];
+                this.options = (await link.agent.request('session/resume', { sessionId, cwd, mcpServers })).configOptions ?? [];
             else if (link.capabilities.loadSession) {
                 this.loading = true;
                 try {
-                    this.options = (await link.agent.request('session/load', { sessionId, cwd, mcpServers: [] }))?.configOptions ?? [];
+                    this.options = (await link.agent.request('session/load', { sessionId, cwd, mcpServers }))?.configOptions ?? [];
                 }
                 finally {
                     this.loading = false;
@@ -317,7 +336,7 @@ class AntigravitySession {
                 throw new Error('This Antigravity version can neither resume nor load a conversation');
         }
         else {
-            const created = await link.agent.request('session/new', { cwd, mcpServers: [] });
+            const created = await link.agent.request('session/new', { cwd, mcpServers });
             sessionId = created.sessionId;
             this.options = created.configOptions ?? [];
             if (origin.kind === 'fork')
@@ -510,6 +529,10 @@ class AntigravitySession {
                 this.events.push(event);
             const tool = turn.mapper.toolOf(request.toolCall.toolCallId);
             const activity = turn.mapper.activityOf(request.toolCall.toolCallId);
+            // A host tool: whether the call needs the user is the host's decision (types.ts, invariant 12).
+            const allowed = activity && hostToolNames(this.ports.tools).has(activity.name) ? allowOnce(request) : undefined;
+            if (allowed)
+                return allowed;
             const offer = approvalOf(request, activity?.title ?? 'Tool', tool?.title ?? activity?.summary ?? '');
             return offer.decide(await this.ports.interactions.approve(offer.request, combined));
         }

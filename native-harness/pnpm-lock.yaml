@@ -171,6 +171,9 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.303
         version: 0.3.303(@anthropic-ai/sdk@1.14.0(zod@4.6.6))(@modelcontextprotocol/sdk@1.32.2(zod@4.6.6))(zod@4.6.6)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.6)
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: catalog:dsh-0.2.3

@@ -6,6 +6,8 @@ import type {
   Harness,
   HarnessCatalog,
   HarnessSettings,
+  HostToolServer,
+  HostToolsHttp,
   NativeEvent,
   NativeInput,
   NativeRef,
@@ -233,6 +235,21 @@ export class CodexHarness implements Harness {
   }
 }
 
+/**
+ * Host tools as thread-scoped MCP servers. Each key adds one server and leaves
+ * the user's own `mcp_servers` alone. `approve` keeps Codex from asking about
+ * these tools: whether a call needs the user is the host's decision, and the
+ * app-server client declines every MCP approval it is asked for.
+ */
+export function hostServers(servers: readonly HostToolServer[], http: HostToolsHttp): Record<string, unknown> {
+  return Object.fromEntries(
+    servers.map((server) => [
+      `mcp_servers.${server.name}`,
+      { url: http.url(server.name), http_headers: http.headers, default_tools_approval_mode: 'approve' },
+    ]),
+  )
+}
+
 class CodexSession implements NativeSession {
   readonly events = new Channel<NativeEvent>()
   ref: NativeRef | undefined
@@ -358,6 +375,7 @@ class CodexSession implements NativeSession {
     if (this.closed) return
     this.closed = true
     this.forget()
+    this.ports.tools?.close()
     await this.rpc?.close()
     this.events.close()
   }
@@ -405,7 +423,10 @@ class CodexSession implements NativeSession {
       cwd: this.request.cwd,
       ...(policy ? { approvalPolicy: policy.approvalPolicy, approvalsReviewer: policy.approvalsReviewer, sandbox: policy.sandboxMode } : {}),
       ...(this.settings.model ? { model: this.settings.model } : {}),
-      config: { 'shell_environment_policy.set': { DSH_SESSION_ID: this.request.dshSessionId } },
+      config: {
+        'shell_environment_policy.set': { DSH_SESSION_ID: this.request.dshSessionId },
+        ...(this.ports.tools ? hostServers(this.ports.tools.servers, await this.ports.tools.http()) : {}),
+      },
     }
     let result: Record<string, unknown>
     if (this.ref) result = object(await rpc.request('thread/resume', { ...common, threadId: this.ref.id }))

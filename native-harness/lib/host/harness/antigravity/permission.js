@@ -61,3 +61,16 @@ export function approvalOf(request, title, reason) {
     };
 }
 export { CANCELLED };
+/**
+ * The names agy gives the host tools: `mcp_<server>_<tool>` (seen on agy 1.5.25).
+ * agy asks before each MCP call; for these the host decides, so the Adapter
+ * allows them without a card. A name agy forms differently simply asks the user.
+ */
+export function hostToolNames(tools) {
+    return new Set(tools?.servers.flatMap((server) => server.tools.map((tool) => `mcp_${server.name}_${tool.name}`)) ?? []);
+}
+/** Allow this one call, when agy offers that. */
+export function allowOnce(request) {
+    const once = request.options.find((option) => option.kind === 'allow_once');
+    return once ? selected(once) : undefined;
+}

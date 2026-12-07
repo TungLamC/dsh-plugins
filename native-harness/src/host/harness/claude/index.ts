@@ -10,12 +10,14 @@ import { count, list, object, text, type EndpointWait, type ModeOption, type Nat
 import type { ClaudeEndpoint } from '../../config.ts'
 import { Channel } from '../channel.ts'
 import { childEnvironment } from '../codex/rpc.ts'
+import { mcpServer } from '../mcp.ts'
 import type {
   ApplyResult,
   BackgroundTask,
   Harness,
   HarnessCatalog,
   HarnessSettings,
+  HostTools,
   NativeEvent,
   NativeInput,
   NativeRef,
@@ -282,6 +284,21 @@ export class ClaudeHarness implements Harness {
   }
 }
 
+/**
+ * Host tools as servers inside this process, one fresh instance per native
+ * process. Listing them in `allowedTools` keeps Claude Code from asking about
+ * them: whether a call needs the user is the host's decision.
+ */
+export function hostServers(tools: HostTools | undefined): Pick<Options, 'mcpServers' | 'allowedTools'> {
+  if (!tools) return {}
+  return {
+    mcpServers: Object.fromEntries(
+      tools.servers.map((server) => [server.name, { type: 'sdk' as const, name: server.name, instance: mcpServer(server, tools.call) }]),
+    ),
+    allowedTools: tools.servers.flatMap((server) => server.tools.map((tool) => `mcp__${server.name}__${tool.name}`)),
+  }
+}
+
 interface OpenCall {
   id: string
   usage: Record<string, unknown>
@@ -465,6 +482,7 @@ class ClaudeSession implements NativeSession {
     if (this.closed) return
     this.closed = true
     this.forget()
+    this.ports.tools?.close()
     this.stop()
     this.events.close()
   }
@@ -499,6 +517,7 @@ class ClaudeSession implements NativeSession {
       // dsh lists background work with a stop control per task, so Stop spares it.
       perTaskStopAffordance: true,
       canUseTool: (name, value, context) => this.permission(name, value, context),
+      ...hostServers(this.ports.tools),
       stderr: (data) => {
         if (/error/i.test(data)) this.ports.log(`claude: ${data.trim().slice(0, 400)}`)
       },

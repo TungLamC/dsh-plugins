@@ -143,6 +143,7 @@ dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#<tag>&path:/nati
       codex: { model: gpt-6-astra, effort: xhigh, mode: auto-review, fast: false }
       antigravity: { model: gemini-4-neon, effort: high, mode: auto }
     providerIcons: {}          # 模型菜单里 provider 的图标，按 provider id 写
+    hostTools: {}              # 交给原生会话的宿主工具，空表示不交，见下文
     agentLayer: false          # 实验：原生会话由插件自己的 Agent 驱动，见下文
 ```
 
@@ -206,6 +207,23 @@ dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#<tag>&path:/nati
 内置图标对应的 provider id 见 `src/shared/icons.ts` 的 `BUILTIN_ICONS`：dsh 的 `deepseek-account`、`deepseek-official`，以及 pi-ai 内置的 provider（截至 dsh 0.2.2-rc.5，`radius`、`typesafe` 没有图标）。配置里写了的以配置为准。
 
 `claudeEntrypoint` 是 Claude Code 随每个请求告诉 Anthropic 的客户端标签。插件默认填 `native-harness`，如实说明调用方是这个插件；配成空字符串时由 Agent SDK 填 `sdk-ts`。只有用 Claude 订阅登录时它才有影响：社区实测（[anthropics/claude-code#97074](https://github.com/anthropics/claude-code/issues/97074)）中，`sdk-*` 标签消耗 5 小时额度的速度约是交互式终端的 2 倍，换成工具自己的名字后与终端持平。Anthropic 没有确认这一点，以后也可能改变；它的 Agent SDK 文档还要求第三方产品使用 API key 而不是 claude.ai 登录。要改的话，也用能如实说明调用方的名字，不要用 `cli`、`claude-vscode`、`t3-code` 这类属于其他客户端的标签。从继承环境带来的标签总会被清掉。
+
+`hostTools` 让原生会话里的模型调用 dsh 这边注册的工具，比如别的插件提供的工具。按 harness（`claude-code`、`codex`、`antigravity`）分开写，下面一层是模型看到的 MCP 服务名，再下面是确切的工具名：
+
+```yaml
+    hostTools:
+      claude-code:
+        notes: [notes_add, notes_list]
+      codex:
+        notes: [notes_add]
+```
+
+- 默认是空的：不交任何工具，原生进程的启动方式和以前一样。
+- 只交名单里的工具，写确切的名字，不支持通配。名单里有、但这个会话自己的工具里没有的，不交，日志里有一行说明。
+- 服务名自己起，只能用字母、数字、`-` 和单个 `_`。工具名原样保留：上面的配置下，Claude Code 里看到的是 `mcp__notes__notes_add`。
+- 原生不会为这些工具弹自己的审批；要不要问你，由 dsh 这边的工具和权限策略决定。
+- 工具集在原生进程启动时定下来。改了配置要重启 dsh，已经开着的原生进程要等它下次启动（空闲 `idleMinutes` 分钟后会关闭）才用上新的名单。
+- Codex 和 Antigravity 通过本机回环地址上的一个端口连到 dsh 取这些工具，每个会话有自己的密钥。
 
 ## 开发
 

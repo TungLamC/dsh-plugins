@@ -7,7 +7,8 @@
 ## 0. 约束
 
 - harness 由 dsh agent 预设 `claude-code-native`、`codex-native`、`antigravity-native` 承载，第一轮后不切换。
-- Claude Code、Codex、Antigravity 保有自己的 agent 循环、工具、权限、技能和会话。dsh 只送用户输入和显式操作，不注入工具，不用 MCP，不改 CLI 启动参数塞工具。
+- Claude Code、Codex、Antigravity 保有自己的 agent 循环、工具、权限、技能和会话。dsh 只送用户输入和显式操作。
+- 默认不给原生注入任何工具，原生进程的启动参数和没有这个插件时一样。只有配置 `hostTools` 列出的宿主工具，才经 MCP 交给原生（3.9）；这是唯一的例外，由 profile 逐个工具开启。
 - 只用公开接口：不改 DOM，不打补丁，不调用 `snapshotEvents`、`eventAt`、`ownEvents`、`appendPluginRecord`，也不直接向会话日志写 `assistant/message`、`tool/call`。不用 dsh 标为 deprecated 的 `agent/request`、`sessionProjections.stateOf`。
   - 例外一处（TungLamC/dotfiles#104，2026-12-03 定）：页面上包了 dsh 的 `ctx.sessions.create`，见 4 的 keep-mode。不包的话，进工作区会把留下的空白会话原地换引擎（3.7），而公开接口里没有能拦住它的地方。找到不打补丁的做法后去掉它（TungLamC/dotfiles#105）。
 - 模型、推理等级和权限都放在 composer：重绘 single slot `conversation.input.model` 和 `conversation.input.permission`。不提供 `/model`；原生预设的作用域里有 `/permission` 和 `/native` 两条命令，给没有这两个按钮的客户端用（3.8）。Codex 的快速模式放在 `conversation.input.right`，和 better-providers 的闪电同一位置；Claude 不做 fast，rewind、`/context`、`/status` 都不做。
@@ -281,6 +282,25 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - 只有 `/native` 的一轮没有检查点，和只有提示的轮次一样：在它之后、下一个原生轮次之前分叉，分叉出来的是新的原生上下文。
 - dsh 升级时核对：`ctx.commands.register()` 仍按调用方的作用域分层、作用域里的定义遮住全局同名定义；`dsh-permission-presets` 的命令名仍是 `permission`，预设名仍是 `workspace-write`、`danger-full-access`、`auto`；`permissionPresets.current()` / `set()` 的签名。
 
+### 3.9 宿主工具（`host-tools.ts`、`harness/mcp.ts`）
+
+原生会话里的模型调用 dsh 这边注册的工具。它是通用功能：只认 dsh 的工具注册表和 `hostTools` 配置，不认识任何具体的工具或插件。
+
+- **配置**：`hostTools` 按 harness id，再按 MCP 服务名，列出确切的工具名。服务名由配置决定，不写死；工具名原样交给原生，不去掉和服务名重复的前缀。harness id 不认识、服务名或工具名不合 MCP 的命名时，插件加载失败（`checkHostTools`）。
+- **选哪些**：一个工具要同时满足两条才交出去：在这个 harness 的名单里；这个会话的工具作用域里有它（`ctx.tools.get(name, agent)`）。提供工具的插件仍然决定哪些会话有它。名单里有、作用域里没有的，跳过并记一行日志。
+- **什么时候定**：`SessionRuntime` 打开原生会话时组合根建一次 `SessionPorts.tools`，之后不变；Claude 换端点重启进程时用的是同一份。没有可交的工具时不建这个端口，三个 Adapter 的行为和以前逐字节相同（`types.ts` 不变量 12）。
+- **怎么执行**：`ctx.tools.execute({ calls, signal, agent })`，调用经过 dsh 的整条工具流水线（`tools/pre-execute`、守卫、审批），和 dsh 自己的模型调用同一个工具一样。
+  - 必须带 `agent`：不带时不受「按会话开放工具」的限制。
+  - 不传 `log`：在真实的模型步骤之外传它，会往会话日志里写没有对应调用的工具结果，会话重启后恢复不了。调用因此不进会话日志，卡片来自原生自己报告的工具调用。
+  - 审批只能在这个会话有一轮开着时发起；原生调工具时 dsh 这边总有一轮开着，原生自己开的轮次也是。
+- **各 harness 怎么接**，原则都是原生自己不为这些工具询问，要不要问用户由 dsh 这边的策略决定：
+  - Claude Code：每个服务一个进程内的 MCP 服务（Agent SDK 的 `sdk` 类型），每次启动原生进程新建一份；工具名写进 `allowedTools`。Agent SDK 会在日志里提示一次这些工具不再经过 `canUseTool`，这是有意的。模型看到的名字是 `mcp__<服务>__<工具>`。
+  - Codex：`thread/start`、`thread/resume`、`thread/fork` 的 `config` 里加 `mcp_servers.<服务>`（`url`、`http_headers`、`default_tools_approval_mode: approve`），只对这个线程生效，不动用户自己的 `mcp_servers`。不设 `approve` 时，Codex 在 `auto` 模式下会为每次调用发 `mcpServer/elicitation/request`，而 Adapter 对它一律回 `decline`。
+  - Antigravity：`session/new`、`session/resume`、`session/load` 的 `mcpServers` 里按 HTTP 服务给出。agy 1.5.25 不声明 `mcpCapabilities`，但会去连按 URL 给的服务，所以不看这个能力。agy 调用 MCP 工具前会发权限请求，名字是 `mcp_<服务>_<工具>`；是宿主工具时 Adapter 直接选「允许本次」，不弹卡片。
+- **HTTP 端点**（`McpEndpoint`）：给不能在自己进程里放服务的 harness 用，第一次有会话需要时才开始监听，只听 `127.0.0.1` 的随机端口。每个原生会话一条不可猜的路径加一个 Bearer 密钥，两者不对就在解析请求之前拒绝；会话关闭时注销。无状态，每个请求单独应答，不提供服务端推送。
+- dsh 升级时核对：`ctx.tools.get(name, agent)` 和 `ctx.tools.execute` 的批量签名（0.2.2-rc.5 和 0.2.3-alpha.3 相同）；结果的 `content` 里文本块的形状。
+- 原生升级时核对：Codex `mcp_servers.<名字>` 的三个字段名；agy 给 MCP 工具起的名字；Agent SDK `sdk` 类型服务的 `instance`。
+
 ## 4. Client
 
 - **ModeSeat**（`ModeSeat.tsx`、`modes.ts`、`mode.css`）：用 priority −10 替换新会话页的预设选择器（single slot `conversation.hero.agentPreset`）。按钮显示运行这个模式的引擎：dsh 自己的模式用 dsh 标志，原生模式用品牌图标。菜单分「DeepSeek Harness」和「本地 harness」两组，每项是图标块、名称和说明（最多两行）；内置预设的名称和说明用 dsh 自己的文案，PTC、Minimal 跟着开发者工具开关显示；原生预设的说明用插件自己的一行文案（`modeDescription*`），不用预设配置里只有英文的长说明。上下键移动，Enter 选择，Esc 关闭。
@@ -312,6 +332,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ## 5. 测试
 
+- `tests/host-tools.test.ts`：名单和会话作用域取交集、没有可交的工具时不建端口、只执行交出去的工具且失败以错误结果返回、配置校验；HTTP 端点用真实的 MCP 协议走一遍 `initialize`、`tools/list`、`tools/call`，并核对缺密钥、错密钥、错路径、会话关闭后的拒绝；三个 Adapter 各自把端口变成什么（Claude 的 `mcpServers` 和 `allowedTools`、Codex 的线程配置、Antigravity 的工具名和自动放行）。
 - `tests/bridge.test.ts`、`tests/review.test.ts`、`tests/steer.test.ts`：Fake harness 加安装版 agent-loop / token-meter / tool-todo / native 工具注册表的内存组合，会话从全局默认模型起步、由 Route 选回隐藏 provider，只通过 Interface 断言。覆盖排序、每步用量、notice 步骤、插话、取消、续跑、连续无工具调用、停止后发送、停止后原生执行插话、准备期间取消、token 唯一、分叉校验、模式同步、任务清单。
 - `tests/route.test.ts`：创建即路由且不带推理等级、空白会话切入原生预设立即路由、切出恢复原选择、再切入、换到另一个 harness 预设不带走模型、切出后发消息走普通模型、内存没有原选择时退回创建时的模型、`/model`（含轮次中途）被改回、活会话与冷会话换模型、存储模型从下一步生效、兜底失败不发给别的模型。测试组合的 `harnessOf` 跟随可切换的预设。
 - `tests/runtime.test.ts`：原生会话在 `cwd` 依赖给出的目录打开（而不是会话头的项目目录），存储记下最近一次打开的目录；会话头没有父会话（dsh 0.2.3 的分叉）时按工厂记下的 `forkedFrom` 分叉。

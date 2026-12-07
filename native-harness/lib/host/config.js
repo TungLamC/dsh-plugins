@@ -48,6 +48,9 @@ export const Config = Schema.object({
     providerIcons: Schema.dict(Schema.union([...ICON_NAMES.map((name) => Schema.const(name)), Schema.const(''), Schema.string().pattern(ICON_URL)]))
         .default({})
         .description(`Model menu icon by provider id: a built-in mark (${ICON_NAMES.join(', ')}), an https:// or data:image/ URL, or empty for none. dsh's and pi-ai's built-in providers have marks already; other providers have none unless listed here.`),
+    hostTools: Schema.dict(Schema.dict(Schema.array(Schema.string())))
+        .default({})
+        .description('Tools of the host that native sessions may call, by harness id (claude-code, codex, antigravity), then by the MCP server name the model sees, as exact tool names: { codex: { notes: [notes_add] } } offers the host tool notes_add to Codex sessions as a tool of the server "notes". A listed tool is offered only to a session whose own tools include it, and the set is fixed when the native process starts. Empty offers nothing and starts native processes unchanged.'),
 });
 /** Endpoint ids must be unique and the default must name one of them; the schema cannot say either. */
 export function checkEndpoints(config) {
