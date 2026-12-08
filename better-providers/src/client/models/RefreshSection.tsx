@@ -1,18 +1,21 @@
 /**
- * Model refresh on a built-in pi-ai provider card: one row naming where the
- * models are read from, with a button that opens a dialog comparing the route
- * with pi-ai's newest catalog there. The new models
- * are checked to add and the withdrawn ones to keep; writing applies the choice.
- * What shows when is decided by `describePreview`; this file lays it out.
+ * The models row on a built-in pi-ai provider card: where the models are read
+ * from, a button that opens a dialog comparing the route with pi-ai's newest
+ * catalog there, and one that opens the dialog resetting the route to the built-in
+ * list (ResetDialog.tsx). In the refresh dialog the new models are checked to add
+ * and the withdrawn ones to keep; writing applies the choice. What shows when is
+ * decided by `describePreview`; this file lays it out.
  */
 
-import { useEffect, useId, useState, type ReactNode } from 'react'
-import { Button, IconChevronDownOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import { CATALOG_SOURCE, type CatalogChoice, type CatalogPreview, type ModelsRemote } from '../../shared/models.wire.ts'
 import { settle } from '../kit/settle.ts'
-import { defaultChoice, describePreview, failureText, outcomeEffect, toggle, type GroupLine, type Note } from './model.ts'
+import { Folded, Groups } from './Groups.tsx'
+import { defaultChoice, describePreview, failureText, outcomeEffect, toggle, type Note } from './model.ts'
 import css from './RefreshSection.module.css'
+import { ResetDialog } from './ResetDialog.tsx'
 
 export interface Injected {
   remote: ModelsRemote
@@ -23,14 +26,15 @@ type T = TranslateNS<'better-providers-models'>
 
 export function RefreshSection(props: Props): ReactNode {
   const { provider, configured } = props
-  // Only a route pi-ai ships has a catalog to refresh from.
+  // Only a route pi-ai ships has a catalog to refresh from and a built-in list to go back to.
   if (provider.declared === true || !configured) return null
   return <Section key={provider.provider} {...props} />
 }
 
 function Section({ provider, remote, t }: Props): ReactNode {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState<'refresh' | 'reset'>()
   const [notice, setNotice] = useState<string>()
+  const close = (next?: string): void => { setOpen(undefined); setNotice(next) }
   const source = `${CATALOG_SOURCE}/${provider.provider}`
   return (
     <section className={css['panel']} aria-label={t('title')}>
@@ -39,18 +43,14 @@ function Section({ provider, remote, t }: Props): ReactNode {
           {t('source')}
           <code className={css['url']}>{source}</code>
         </span>
-        <Button variant="outline" size="sm" onClick={() => { setNotice(undefined); setOpen(true) }}>{t('refresh')}</Button>
+        <span className={css['actions']}>
+          <Button variant="outline" size="sm" onClick={() => { setNotice(undefined); setOpen('refresh') }}>{t('refresh')}</Button>
+          <Button variant="outline" size="sm" onClick={() => { setNotice(undefined); setOpen('reset') }}>{t('reset')}</Button>
+        </span>
       </div>
       {notice !== undefined && <p className={css['hint']} role="status">{notice}</p>}
-      {open && (
-        <RefreshDialog
-          provider={provider.provider}
-          name={provider.displayName}
-          remote={remote}
-          t={t}
-          onClose={(next) => { setOpen(false); setNotice(next) }}
-        />
-      )}
+      {open === 'refresh' && <RefreshDialog provider={provider.provider} name={provider.displayName} remote={remote} t={t} onClose={close} />}
+      {open === 'reset' && <ResetDialog provider={provider.provider} name={provider.displayName} remote={remote} t={t} onClose={close} />}
     </section>
   )
 }
@@ -141,7 +141,7 @@ function RefreshDialog({ provider, name, remote, t, onClose }: DialogProps): Rea
             {shown.notes.map(line => <p key={line.text} className={css[line.tone]}>{line.text}</p>)}
             <Groups groups={shown.groups.filter(group => !group.folded)} disabled={busy || !shown.canWrite} onCheck={check} />
             {shown.groups.some(group => group.folded) && (
-              <Folded t={t}>
+              <Folded showLabel={t('showUnchanged')} hideLabel={t('hideUnchanged')}>
                 <Groups groups={shown.groups.filter(group => group.folded)} disabled={busy || !shown.canWrite} onCheck={check} />
               </Folded>
             )}
@@ -149,67 +149,5 @@ function RefreshDialog({ provider, name, remote, t, onClose }: DialogProps): Rea
         )}
       </div>
     </Modal>
-  )
-}
-
-/** The groups in a tinted panel: a solid line between groups, a dashed one between models. */
-function Groups({ groups, disabled, onCheck }: { groups: GroupLine[]; disabled: boolean; onCheck(group: 'added' | 'removed', id: string, on: boolean): void }): ReactNode {
-  if (groups.length === 0) return null
-  return (
-    <div className={css['groups']}>
-      {groups.map(group => (
-        <div key={group.kind} className={css['group']}>
-          <span className={css['label']}>{group.heading}</span>
-          {group.hint !== undefined && <p className={css['description']}>{group.hint}</p>}
-          <ul className={css['items']}>
-            {group.items.map((item) => {
-              const kind = group.kind
-              const text = (
-                <>
-                  <span className={css['itemName']}>{item.name}</span>
-                  {item.name !== item.id && <code className={css['itemId']}>{item.id}</code>}
-                </>
-              )
-              const checkable = item.checked !== undefined && (kind === 'added' || kind === 'removed')
-              return (
-                <li key={item.id} className={css['item']} data-checkable={checkable || undefined}>
-                  {checkable
-                    ? (
-                        // The model's line itself is the label, so a checked model reads like an unchecked group's.
-                        <label className={css['itemLine']}>
-                          <input
-                            type="checkbox"
-                            className={css['check']}
-                            checked={item.checked}
-                            disabled={disabled}
-                            onChange={(event) => { onCheck(kind, item.id, event.target.checked) }}
-                          />
-                          {text}
-                        </label>
-                      )
-                    : <span className={css['itemLine']}>{text}</span>}
-                  {item.details.map(detail => <span key={detail} className={css['description']}>{detail}</span>)}
-                </li>
-              )
-            })}
-          </ul>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-/** A dashed divider with a chevron in its middle; the chevron turns over when the folded groups open. */
-function Folded({ children, t }: { children: ReactNode; t: T }): ReactNode {
-  const [open, setOpen] = useState(false)
-  const id = useId()
-  const label = t(open ? 'hideUnchanged' : 'showUnchanged')
-  return (
-    <>
-      <button type="button" className={css['toggle']} aria-expanded={open} aria-controls={id} aria-label={label} title={label} onClick={() => { setOpen(value => !value) }}>
-        <span className={css['chevron']} aria-hidden="true"><IconChevronDownOutlineRegular size={14} /></span>
-      </button>
-      <div id={id} hidden={!open}>{open && children}</div>
-    </>
   )
 }

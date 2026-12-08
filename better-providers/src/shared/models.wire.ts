@@ -1,7 +1,7 @@
 /**
  * The models row's Remote contract: refresh a built-in pi-ai route's model list
- * from the newest pi-ai catalog. A preview lists what changed; applying it writes
- * the chosen list into the route's settings.
+ * from the newest pi-ai catalog, or reset it to the list dsh ships. A preview lists
+ * what changes; applying it writes the route's settings.
  */
 
 import { z } from 'zod'
@@ -55,9 +55,31 @@ export interface CatalogChoice {
   keep: string[]
 }
 
+/** What resetting a route to the built-in list changes. */
+export interface ResetPreview {
+  /** Names this preview when it is applied. */
+  id: string
+  provider: string
+  /** The route has a list of its own to remove; false leaves nothing to reset. */
+  listed: boolean
+  /** In the built-in list, not on the route: served again. */
+  restored: PreviewModel[]
+  /** On the route, not in the built-in list: no longer served. */
+  dropped: PreviewModel[]
+  /** On the route with settings of its own, and in the built-in list: served as the built-in list describes it. */
+  replaced: PreviewModel[]
+  /** On the route by id alone, and in the built-in list. */
+  unchanged: PreviewModel[]
+  /** The output capability stated beside the list, removed with it. */
+  defaultMaxTokens?: number
+  /** No settings of this profile hold providers yet: writing copies every shared route into the profile. */
+  firstWrite: boolean
+  blocked?: WriteBlock
+}
+
 export type ApplyOutcome =
   | { status: 'applied' }
-  /** The choice leaves the route as it is; nothing was written. */
+  /** The choice leaves the route as it is, or the route has no list to reset; nothing was written. */
   | { status: 'unchanged' }
   /** The route changed since the preview, or the preview is gone: preview again. */
   | { status: 'stale' }
@@ -76,6 +98,8 @@ const ids = z.array(modelId).max(1000)
 export const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
   preview: { params: [['provider', providerId]], signal: true },
   apply: { params: [['previewId', z.uuid()], ['choice', z.strictObject({ add: ids, keep: ids })]] },
+  previewReset: { params: [['provider', providerId]] },
+  applyReset: { params: [['previewId', z.uuid()]] },
 })
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -83,6 +107,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     /** Compare the route with the newest catalog. */
     'betterProvidersModels/preview': (provider: string, signal?: AbortSignal) => Promise<RemoteResult<CatalogPreview>>
     'betterProvidersModels/apply': (previewId: string, choice: CatalogChoice) => Promise<RemoteResult<ApplyOutcome>>
+    /** Compare the route with the built-in list it would go back to. */
+    'betterProvidersModels/previewReset': (provider: string) => Promise<RemoteResult<ResetPreview>>
+    'betterProvidersModels/applyReset': (previewId: string) => Promise<RemoteResult<ApplyOutcome>>
   }
   interface TypertRemoteNamespaceMap {
     betterProvidersModels: TypertRemoteNamespace<'betterProvidersModels'>

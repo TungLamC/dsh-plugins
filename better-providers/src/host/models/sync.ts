@@ -20,6 +20,7 @@ import type {
 } from '../../shared/models.wire.ts'
 import { Refusal } from '../kit/refusal.ts'
 import { toModelEntry } from './entry.ts'
+import { previewStore } from './previews.ts'
 
 /** One chat model of a catalog, as far as a refresh reads it; pi-ai's `Model` is one. */
 export interface CatalogModel {
@@ -81,11 +82,11 @@ export interface RouteState {
   blocked?: WriteBlock
 }
 
-/** Fields of a route's profile a refresh writes; null removes one. */
+/** Fields of a route's profile a refresh or a reset writes; null removes one. */
 export interface RouteFields {
-  models?: PiAiModelProfile[]
+  models?: PiAiModelProfile[] | null
   modelOverrides?: null
-  defaultMaxTokens?: number
+  defaultMaxTokens?: number | null
 }
 
 /** A refused write. */
@@ -95,6 +96,19 @@ export class WriteFailure extends Error {
   constructor(kind: WriteFailure['kind'], detail?: string) {
     super(detail ?? kind)
     this.kind = kind
+  }
+}
+
+/** What a refused write makes of applying a preview; `stale` says the preview no longer stands. */
+export function refusedWrite(error: WriteFailure): Extract<ApplyOutcome, { status: 'stale' | 'blocked' | 'rejected' }> {
+  switch (error.kind) {
+    case 'conflict':
+      return { status: 'stale' }
+    case 'expression':
+    case 'overridden':
+      return { status: 'blocked', reason: error.kind }
+    case 'rejected':
+      return { status: 'rejected', detail: error.message }
   }
 }
 
@@ -130,14 +144,8 @@ export interface CatalogSync {
   apply(previewId: string, choice: CatalogChoice): Promise<ApplyOutcome>
 }
 
-/** How long a preview can be applied. */
-const PREVIEW_TTL_MS = 10 * 60_000
-/** Previews kept at once; the oldest goes first. */
-const PREVIEW_LIMIT = 8
-
 interface Snapshot {
   provider: string
-  createdAt: number
   /** The route's profile the preview was made against. */
   profile?: PiAiProviderProfile
   /** The models the route served then, in order. */
@@ -174,13 +182,7 @@ function unique(values: readonly string[]): boolean {
 export function createCatalogSync(deps: SyncDependencies): CatalogSync {
   const now = deps.now ?? Date.now
   const newId = deps.newId ?? randomUUID
-  const previews = new Map<string, Snapshot>()
-
-  function remember(id: string, snapshot: Snapshot): void {
-    for (const [key, held] of previews) if (now() - held.createdAt > PREVIEW_TTL_MS) previews.delete(key)
-    previews.set(id, snapshot)
-    while (previews.size > PREVIEW_LIMIT) previews.delete(previews.keys().next().value!)
-  }
+  const previews = previewStore<Snapshot>(now)
 
   async function readCatalog(provider: string, signal: AbortSignal): Promise<Awaited<ReturnType<RemoteCatalog['models']>>> {
     try {
@@ -263,8 +265,8 @@ export function createCatalogSync(deps: SyncDependencies): CatalogSync {
       const removed = current.filter(entry => !seen.has(entry.id)).map(entry => ({ id: entry.id, name: nameOf(entry.id) }))
 
       const id = newId()
-      remember(id, {
-        provider, createdAt: now(), current, remote, installed, added, removed,
+      previews.hold(id, {
+        provider, current, remote, installed, added, removed,
         ...state.profile === undefined ? {} : { profile: structuredClone(state.profile) },
       })
       return {
@@ -274,11 +276,8 @@ export function createCatalogSync(deps: SyncDependencies): CatalogSync {
     },
 
     async apply(previewId, choice) {
-      const snapshot = previews.get(previewId)
-      if (snapshot === undefined || now() - snapshot.createdAt > PREVIEW_TTL_MS) {
-        previews.delete(previewId)
-        return { status: 'expired' }
-      }
+      const snapshot = previews.held(previewId)
+      if (snapshot === undefined) return { status: 'expired' }
       const addable = new Set(snapshot.added.map(model => model.id))
       const keepable = new Set(snapshot.removed.map(model => model.id))
       if (!unique(choice.add) || !unique(choice.keep) || !choice.add.every(id => addable.has(id)) || !choice.keep.every(id => keepable.has(id))) {
@@ -289,7 +288,7 @@ export function createCatalogSync(deps: SyncDependencies): CatalogSync {
 
       const state = await deps.settings.read(snapshot.provider)
       if (!isDeepStrictEqual(state.profile, snapshot.profile)) {
-        previews.delete(previewId)
+        previews.drop(previewId)
         return { status: 'stale' }
       }
       if (state.blocked !== undefined) return { status: 'blocked', reason: state.blocked }
@@ -304,18 +303,11 @@ export function createCatalogSync(deps: SyncDependencies): CatalogSync {
         await deps.settings.write(snapshot.provider, fields, state.revision)
       } catch (error) {
         if (!(error instanceof WriteFailure)) throw error
-        switch (error.kind) {
-          case 'conflict':
-            previews.delete(previewId)
-            return { status: 'stale' }
-          case 'expression':
-          case 'overridden':
-            return { status: 'blocked', reason: error.kind }
-          case 'rejected':
-            return { status: 'rejected', detail: error.message }
-        }
+        const outcome = refusedWrite(error)
+        if (outcome.status === 'stale') previews.drop(previewId)
+        return outcome
       }
-      previews.delete(previewId)
+      previews.drop(previewId)
       return { status: 'applied' }
     },
   }

@@ -1,9 +1,9 @@
 /**
  * The models row: the `betterProvidersModels` Remote service the Models page calls
  * to refresh a built-in pi-ai route's model list (sync.ts) from pi.dev (pi-dev.ts)
- * against the catalog dsh serves (local.ts), writing the route's settings
- * (settings.ts). Refreshing needs this plugin to load dsh's own pi-ai: another copy
- * may ship another catalog.
+ * against the catalog dsh serves (local.ts), or to reset it to that catalog
+ * (reset.ts), writing the route's settings (settings.ts). Both need this plugin to
+ * load dsh's own pi-ai: another copy may ship another catalog.
  */
 var __runInitializers = (this && this.__runInitializers) || function (thisArg, initializers, value) {
     var useValue = arguments.length > 2;
@@ -47,6 +47,7 @@ import { guard, Refusal } from "../kit/refusal.js";
 import { registerHost } from "../kit/typert.js";
 import { installedCatalog } from "./local.js";
 import { piDevCatalog } from "./pi-dev.js";
+import { createCatalogReset } from "./reset.js";
 import { routeSettings } from "./settings.js";
 import { createCatalogSync } from "./sync.js";
 let BetterProvidersModels = (() => {
@@ -54,45 +55,58 @@ let BetterProvidersModels = (() => {
     let _instanceExtraInitializers = [];
     let _preview_decorators;
     let _apply_decorators;
+    let _previewReset_decorators;
+    let _applyReset_decorators;
     return class BetterProvidersModels extends _classSuper {
         static {
             const _metadata = typeof Symbol === "function" && Symbol.metadata ? Object.create(_classSuper[Symbol.metadata] ?? null) : void 0;
             _preview_decorators = [Remote];
             _apply_decorators = [Remote];
+            _previewReset_decorators = [Remote];
+            _applyReset_decorators = [Remote];
             __esDecorate(this, null, _preview_decorators, { kind: "method", name: "preview", static: false, private: false, access: { has: obj => "preview" in obj, get: obj => obj.preview }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _apply_decorators, { kind: "method", name: "apply", static: false, private: false, access: { has: obj => "apply" in obj, get: obj => obj.apply }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _previewReset_decorators, { kind: "method", name: "previewReset", static: false, private: false, access: { has: obj => "previewReset" in obj, get: obj => obj.previewReset }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _applyReset_decorators, { kind: "method", name: "applyReset", static: false, private: false, access: { has: obj => "applyReset" in obj, get: obj => obj.applyReset }, metadata: _metadata }, null, _instanceExtraInitializers);
             if (_metadata) Object.defineProperty(this, Symbol.metadata, { enumerable: true, configurable: true, writable: true, value: _metadata });
         }
         static inject = [SERVICE.main, 'typert', 'settings'];
         /** Undefined when this plugin loads another pi-ai than dsh does. */
-        sync = __runInitializers(this, _instanceExtraInitializers);
+        parts = __runInitializers(this, _instanceExtraInitializers);
         constructor(ctx) {
             super(ctx, SERVICE.models);
             registerHost(ctx, MODELS_REMOTE);
             const identity = piAiIdentity(nodeLocator(specifier => import.meta.resolve(specifier)));
             if (!identity.shared) {
-                ctx.logger.warn('better-providers-models: model refresh is off because this plugin does not load dsh\'s pi-ai (%s)', identity.detail);
-                this.sync = undefined;
+                ctx.logger.warn('better-providers-models: model refresh and reset are off because this plugin does not load dsh\'s pi-ai (%s)', identity.detail);
+                this.parts = undefined;
                 return;
             }
-            this.sync = createCatalogSync({
+            const installed = installedCatalog();
+            // The settings service writes through the configuration editor, so it is there whenever settings is.
+            const settings = routeSettings({ settings: ctx.settings, editor: ctx.get('configEditor') });
+            this.parts = {
                 // The global fetch, so dsh's NODE_USE_ENV_PROXY applies.
-                remote: piDevCatalog((input, init) => globalThis.fetch(input, init)),
-                installed: installedCatalog(),
-                // The settings service writes through the configuration editor, so it is there whenever settings is.
-                settings: routeSettings({ settings: ctx.settings, editor: ctx.get('configEditor') }),
-            });
+                sync: createCatalogSync({ remote: piDevCatalog((input, init) => globalThis.fetch(input, init)), installed, settings }),
+                reset: createCatalogReset({ installed, settings }),
+            };
         }
         running() {
-            if (this.sync === undefined)
+            if (this.parts === undefined)
                 throw new Refusal('pi-ai-mismatch');
-            return this.sync;
+            return this.parts;
         }
         async preview(provider, signal) {
-            return guard(() => this.running().preview(provider, signal));
+            return guard(() => this.running().sync.preview(provider, signal));
         }
         async apply(previewId, choice) {
-            return guard(() => this.running().apply(previewId, choice));
+            return guard(() => this.running().sync.apply(previewId, choice));
+        }
+        async previewReset(provider) {
+            return guard(() => this.running().reset.preview(provider));
+        }
+        async applyReset(previewId) {
+            return guard(() => this.running().reset.apply(previewId));
         }
     };
 })();

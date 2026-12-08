@@ -1,11 +1,11 @@
 /**
- * What the refresh dialog shows of a preview and a choice: its notes and groups
- * of models, worded and in order, as plain data, and what an outcome does to the
- * dialog. The component only lays it out.
+ * What the refresh dialog shows of a preview and a choice, and the reset dialog of
+ * its preview: their notes and groups of models, worded and in order, as plain
+ * data, and what an outcome does to the dialog. The components only lay it out.
  */
 
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import type { ApplyOutcome, CatalogChoice, CatalogPreview } from '../../shared/models.wire.ts'
+import type { ApplyOutcome, CatalogChoice, CatalogPreview, PreviewModel, ResetPreview } from '../../shared/models.wire.ts'
 import type { Settled } from '../kit/settle.ts'
 import type { LocaleKey } from './locales.ts'
 
@@ -27,7 +27,7 @@ export interface ItemLine {
   checked?: boolean
 }
 
-export type GroupKind = 'added' | 'removed' | 'skipped' | 'unchanged'
+export type GroupKind = 'added' | 'removed' | 'skipped' | 'unchanged' | 'restored' | 'dropped' | 'replaced'
 
 export interface GroupLine {
   kind: GroupKind
@@ -46,6 +46,16 @@ export interface PreviewPresentation {
   /** The route can be written from here. */
   canWrite: boolean
   /** The choice changes the route, and the route can be written. */
+  canApply: boolean
+}
+
+/** What the reset dialog shows of a reset preview. */
+export interface ResetPresentation {
+  notes: Note[]
+  groups: GroupLine[]
+  /** The route has a list of its own, so there is something to reset. */
+  offersChange: boolean
+  /** The reset changes the route, and the route can be written. */
   canApply: boolean
 }
 
@@ -93,6 +103,33 @@ export function describePreview(preview: CatalogPreview, choice: CatalogChoice, 
   return { notes, groups, offersChange, canWrite, canApply: canWrite && changes(preview, choice) }
 }
 
+/** What a reset preview shows: what the reset removes, then the models it changes, the untouched ones folded. */
+export function describeReset(preview: ResetPreview, t: T): ResetPresentation {
+  if (!preview.listed) return { notes: [{ tone: 'hint', text: t('resetBuiltIn') }], groups: [], offersChange: false, canApply: false }
+  const notes: Note[] = []
+  if (preview.blocked !== undefined) notes.push({ tone: 'error', text: t(`blocked.${preview.blocked}`) })
+  notes.push({ tone: 'hint', text: t('resetIntro') })
+  if (preview.defaultMaxTokens !== undefined) notes.push({ tone: 'hint', text: t('resetCapability', { value: preview.defaultMaxTokens }) })
+  if (preview.blocked === undefined && preview.firstWrite) notes.push({ tone: 'warn', text: t('firstWrite') })
+
+  const groups: GroupLine[] = []
+  const add = (kind: 'restored' | 'dropped' | 'replaced' | 'unchanged', models: readonly PreviewModel[]): void => {
+    if (models.length === 0) return
+    groups.push({
+      kind,
+      heading: t(`group.${kind}`, { count: models.length }),
+      ...kind === 'unchanged' ? {} : { hint: t(`hint.${kind}`) },
+      items: models.map(model => ({ id: model.id, name: model.name, details: [] })),
+      folded: kind === 'unchanged',
+    })
+  }
+  add('dropped', preview.dropped)
+  add('replaced', preview.replaced)
+  add('restored', preview.restored)
+  add('unchanged', preview.unchanged)
+  return { notes, groups, offersChange: true, canApply: preview.blocked === undefined }
+}
+
 /** What an outcome does to the dialog: close it with a notice for the card, preview again, or stay with an error. */
 export type OutcomeEffect =
   | { kind: 'close'; notice: string }
@@ -114,7 +151,17 @@ export function outcomeEffect(outcome: ApplyOutcome, t: T): OutcomeEffect {
   }
 }
 
+/** What a reset's outcome does to its dialog; it differs from a refresh's only in what it says of a write. */
+export function resetEffect(outcome: ApplyOutcome, t: T): OutcomeEffect {
+  return outcome.status === 'applied' ? { kind: 'close', notice: t('outcome.reset') } : outcomeEffect(outcome, t)
+}
+
 /** Why a Remote call failed, worded. */
 export function failureText(result: Exclude<Settled<unknown>, { ok: true }>, t: T): string {
   return 'refused' in result ? t(`refused.${result.refused}` as LocaleKey) : t('failed', { message: result.failed })
+}
+
+/** Why a reset's Remote call failed, worded. */
+export function resetFailureText(result: Exclude<Settled<unknown>, { ok: true }>, t: T): string {
+  return 'refused' in result ? t(`resetRefused.${result.refused}` as LocaleKey) : t('resetFailed', { message: result.failed })
 }

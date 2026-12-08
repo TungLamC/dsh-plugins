@@ -35,4 +35,10 @@ describe('models row', () => {
     const { ctx } = await host()
     await expect(ctx.betterProvidersModels.apply('00000000-0000-4000-8000-000000000000', { add: [], keep: [] })).resolves.toEqual({ status: 'expired' })
   })
+
+  it('refuses to reset a route pi-ai ships no chat model for, and answers a reset preview it does not hold as expired', async () => {
+    const { ctx } = await host()
+    await expect(ctx.betterProvidersModels.previewReset('my-gateway')).rejects.toMatchObject({ code: 'gateway/bad-request', message: 'unsupported' })
+    await expect(ctx.betterProvidersModels.applyReset('00000000-0000-4000-8000-000000000000')).resolves.toEqual({ status: 'expired' })
+  })
 })

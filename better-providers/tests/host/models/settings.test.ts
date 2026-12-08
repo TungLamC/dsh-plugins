@@ -46,6 +46,15 @@ describe('route settings', () => {
     }])
   })
 
+  it('removes the list and the capability a reset takes away', async () => {
+    const { settings, mutations } = services({})
+    await settings.write('openai-codex', { models: null, defaultMaxTokens: null }, 7)
+    expect(mutations[0]?.ops).toEqual([
+      { op: 'unset', path: ['providers', 'openai-codex', 'models'] },
+      { op: 'unset', path: ['providers', 'openai-codex', 'defaultMaxTokens'] },
+    ])
+  })
+
   it('refuses a route with an expression where a write lands, before writing', async () => {
     const at = [
       js('config'),

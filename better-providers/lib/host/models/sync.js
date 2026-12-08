@@ -14,6 +14,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { Refusal } from "../kit/refusal.js";
 import { toModelEntry } from "./entry.js";
+import { previewStore } from "./previews.js";
 /** A failed read of the newest catalog. */
 export class CatalogFailure extends Error {
     code;
@@ -30,10 +31,18 @@ export class WriteFailure extends Error {
         this.kind = kind;
     }
 }
-/** How long a preview can be applied. */
-const PREVIEW_TTL_MS = 10 * 60_000;
-/** Previews kept at once; the oldest goes first. */
-const PREVIEW_LIMIT = 8;
+/** What a refused write makes of applying a preview; `stale` says the preview no longer stands. */
+export function refusedWrite(error) {
+    switch (error.kind) {
+        case 'conflict':
+            return { status: 'stale' };
+        case 'expression':
+        case 'overridden':
+            return { status: 'blocked', reason: error.kind };
+        case 'rejected':
+            return { status: 'rejected', detail: error.message };
+    }
+}
 function overridesOf(profile) {
     return profile?.modelOverrides ?? {};
 }
@@ -58,15 +67,7 @@ function unique(values) {
 export function createCatalogSync(deps) {
     const now = deps.now ?? Date.now;
     const newId = deps.newId ?? randomUUID;
-    const previews = new Map();
-    function remember(id, snapshot) {
-        for (const [key, held] of previews)
-            if (now() - held.createdAt > PREVIEW_TTL_MS)
-                previews.delete(key);
-        previews.set(id, snapshot);
-        while (previews.size > PREVIEW_LIMIT)
-            previews.delete(previews.keys().next().value);
-    }
+    const previews = previewStore(now);
     async function readCatalog(provider, signal) {
         try {
             return await deps.remote.models(provider, signal);
@@ -154,8 +155,8 @@ export function createCatalogSync(deps) {
             }
             const removed = current.filter(entry => !seen.has(entry.id)).map(entry => ({ id: entry.id, name: nameOf(entry.id) }));
             const id = newId();
-            remember(id, {
-                provider, createdAt: now(), current, remote, installed, added, removed,
+            previews.hold(id, {
+                provider, current, remote, installed, added, removed,
                 ...state.profile === undefined ? {} : { profile: structuredClone(state.profile) },
             });
             return {
@@ -164,11 +165,9 @@ export function createCatalogSync(deps) {
             };
         },
         async apply(previewId, choice) {
-            const snapshot = previews.get(previewId);
-            if (snapshot === undefined || now() - snapshot.createdAt > PREVIEW_TTL_MS) {
-                previews.delete(previewId);
+            const snapshot = previews.held(previewId);
+            if (snapshot === undefined)
                 return { status: 'expired' };
-            }
             const addable = new Set(snapshot.added.map(model => model.id));
             const keepable = new Set(snapshot.removed.map(model => model.id));
             if (!unique(choice.add) || !unique(choice.keep) || !choice.add.every(id => addable.has(id)) || !choice.keep.every(id => keepable.has(id))) {
@@ -179,7 +178,7 @@ export function createCatalogSync(deps) {
                 return { status: 'unchanged' };
             const state = await deps.settings.read(snapshot.provider);
             if (!isDeepStrictEqual(state.profile, snapshot.profile)) {
-                previews.delete(previewId);
+                previews.drop(previewId);
                 return { status: 'stale' };
             }
             if (state.blocked !== undefined)
@@ -197,18 +196,12 @@ export function createCatalogSync(deps) {
             catch (error) {
                 if (!(error instanceof WriteFailure))
                     throw error;
-                switch (error.kind) {
-                    case 'conflict':
-                        previews.delete(previewId);
-                        return { status: 'stale' };
-                    case 'expression':
-                    case 'overridden':
-                        return { status: 'blocked', reason: error.kind };
-                    case 'rejected':
-                        return { status: 'rejected', detail: error.message };
-                }
+                const outcome = refusedWrite(error);
+                if (outcome.status === 'stale')
+                    previews.drop(previewId);
+                return outcome;
             }
-            previews.delete(previewId);
+            previews.drop(previewId);
             return { status: 'applied' };
         },
     };

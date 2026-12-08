@@ -1,7 +1,8 @@
 /**
- * The model refresh against the real llm-pi-ai: every list it writes passes the
- * check llm-pi-ai runs before dsh writes its settings, and the compatibility
- * switches it carries over are exactly the ones llm-pi-ai lets a profile set.
+ * The model refresh and reset against the real llm-pi-ai: every profile they write
+ * passes the check llm-pi-ai runs before dsh writes its settings, and the
+ * compatibility switches a refresh carries over are exactly the ones llm-pi-ai lets
+ * a profile set.
  * The installed catalog is the real pi-ai the workspace pins; the newest is the
  * pi.dev fixtures. The fixtures are a snapshot the pinned pi-ai may have caught up
  * with, so a scenario that needs the newest catalog to add models runs against the
@@ -17,6 +18,7 @@ import { builtinProviders, getBuiltinModels } from '@earendil-works/pi-ai/provid
 import { OFFERED_COMPAT } from '../../src/host/models/entry.ts'
 import { installedCatalog } from '../../src/host/models/local.ts'
 import { piDevCatalog } from '../../src/host/models/pi-dev.ts'
+import { createCatalogReset } from '../../src/host/models/reset.ts'
 import { createCatalogSync, WriteFailure, type InstalledCatalog, type RouteSettings } from '../../src/host/models/sync.ts'
 
 const cleanup: (() => unknown)[] = []
@@ -163,6 +165,32 @@ describe('model refresh with llm-pi-ai', () => {
     const preview = await sync.preview('xai', signal)
     expect([preview.added, preview.removed, preview.skipped]).toEqual([[], [], []])
     await expect(sync.apply(preview.id, { add: [], keep: [] })).resolves.toEqual({ status: 'unchanged' })
+  })
+
+  it('resets a refreshed route to the built-in list once dsh installs a pi-ai that caught up', async () => {
+    const settings = checkedSettings(await piAiCheck(), { 'openai-codex': {} })
+    // Under an older pi-ai, a refresh lists the route and describes the model that pi-ai did not ship.
+    const refresh = createCatalogSync({ remote: piDev, installed: olderCatalog('openai-codex', CODEX_NEW), settings })
+    await refresh.apply((await refresh.preview('openai-codex', signal)).id, { add: CODEX_NEW, keep: [] })
+    const listed = settings.providers['openai-codex']!.models!.map(entry => entry.id)
+    expect(listed).toEqual(expect.arrayContaining(CODEX_NEW))
+
+    // dsh then installs the pinned pi-ai.
+    const installed = installedCatalog()
+    const builtIn = [...installed.route('openai-codex')!.models.keys()]
+    const reset = createCatalogReset({ installed, settings })
+    const preview = await reset.preview('openai-codex')
+    expect(preview.listed).toBe(true)
+    expect(preview.defaultMaxTokens).toBe(128_000)
+    // The described model is the catalog's own by now, or gone from it; either way its description goes.
+    expect([...preview.replaced, ...preview.dropped].map(model => model.id)).toEqual(CODEX_NEW)
+    expect(preview.unchanged.map(model => model.id)).toEqual(listed.filter(id => !CODEX_NEW.includes(id)))
+    expect(preview.restored.map(model => model.id)).toEqual(builtIn.filter(id => !listed.includes(id)))
+
+    // The settings write only what llm-pi-ai accepts: the route is left with nothing of the refresh.
+    await expect(reset.apply(preview.id)).resolves.toEqual({ status: 'applied' })
+    expect(settings.providers['openai-codex']).toEqual({})
+    await expect(reset.preview('openai-codex')).resolves.toMatchObject({ listed: false })
   })
 
   it('passes on llm-pi-ai\'s refusal', async () => {

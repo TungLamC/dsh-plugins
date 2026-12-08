@@ -24,6 +24,13 @@
   gap: 8px 16px;
 }
 
+/* Refresh and reset, side by side; they wrap under the source together. */
+.actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
 .hint {
   margin: 0;
   color: var(--dsw-alias-label-secondary);

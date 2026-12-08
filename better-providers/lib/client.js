@@ -124,8 +124,8 @@ const MAIN_REMOTE = defineRemote(MODULE.main, SERVICE.main, { watchParts: {
 // src/shared/models.wire.ts
 /**
 * The models row's Remote contract: refresh a built-in pi-ai route's model list
-* from the newest pi-ai catalog. A preview lists what changed; applying it writes
-* the chosen list into the route's settings.
+* from the newest pi-ai catalog, or reset it to the list dsh ships. A preview lists
+* what changes; applying it writes the route's settings.
 */
 /** Where a route's models are read from: `https://<source>/<route>` answers pi-ai's newest catalog of it. */
 const CATALOG_SOURCE = "pi.dev/api/models/providers";
@@ -138,7 +138,9 @@ const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
 	apply: { params: [["previewId", zod.z.uuid()], ["choice", zod.z.strictObject({
 		add: ids,
 		keep: ids
-	})]] }
+	})]] },
+	previewReset: { params: [["provider", providerId]] },
+	applyReset: { params: [["previewId", zod.z.uuid()]] }
 });
 
 // src/shared/oauth.wire.ts
@@ -728,19 +730,31 @@ function gateParts(presence, parts, composites = [], onError = (error) => {
 }
 
 // src/client/models/locales.ts
-/** Copy of the models part: the refresh row on provider cards and its preview dialog. */
+/** Copy of the models part: the row on provider cards, and the preview dialogs of its refresh and its reset. */
 const NS$2 = "better-providers-models";
 const zh$2 = {
-	title: "刷新模型",
+	title: "模型列表",
 	source: "模型来源：",
 	refresh: "刷新模型",
+	reset: "重置模型",
 	dialogTitle: "刷新 {provider} 的模型",
 	loading: "正在从 pi.dev 拉取模型列表…",
+	resetDialogTitle: "重置 {provider} 的模型",
+	resetLoading: "正在对比内置模型列表…",
+	resetIntro: "重置会删除这个服务商设置里的模型列表，改用 dsh 自带的内置列表，之后跟着 dsh 的升级变化。",
+	resetCapability: "随列表写入的输出上限（defaultMaxTokens：{value}）会一起删除。",
+	resetBuiltIn: "这个服务商用的已经是内置模型列表，没有需要重置的。",
 	"group.added": "新增 {count}",
 	"group.removed": "已下架 {count}",
 	"group.skipped": "无法添加 {count}",
 	"group.unchanged": "未变化 {count}",
+	"group.restored": "恢复 {count}",
+	"group.dropped": "不再提供 {count}",
+	"group.replaced": "改用内置信息 {count}",
 	"hint.removed": "pi.dev 上已经没有这些模型，勾选的会保留在列表里。",
+	"hint.restored": "内置列表里有、现在的列表里没有的模型。",
+	"hint.dropped": "内置列表里没有这些模型。还需要的话，重置后再刷新模型。",
+	"hint.replaced": "这些模型在列表里带有自己的设置，重置后以内置目录的信息为准。",
 	inherited: "内置目录里已有，沿用目录里的全部信息",
 	"skip.api": "协议和这个服务商不同",
 	"skip.endpoint": "接口地址和这个服务商不同",
@@ -752,10 +766,12 @@ const zh$2 = {
 	"blocked.expression": "这个服务商的设置用了 !!js 表达式，不能在这里写入，请直接改 cordis.patch.yml。",
 	"blocked.overridden": "llm-pi-ai 的设置被家目录的 cordis.patch.yml 或命令行参数覆盖，不能在这里写入。",
 	apply: "写入",
+	resetApply: "重置",
 	cancel: "取消",
 	close: "关闭",
 	retry: "重试",
 	"outcome.applied": "模型列表已更新。",
+	"outcome.reset": "已恢复内置模型列表。",
 	"outcome.unchanged": "没有需要写入的更改。",
 	"outcome.stale": "设置在预览后有改动，已重新对比。",
 	"outcome.rejected": "dsh 拒绝了新的设置：{detail}",
@@ -766,19 +782,35 @@ const zh$2 = {
 	"refused.catalog-unreachable": "无法连接 pi.dev，请稍后重试。",
 	"refused.catalog-unknown": "pi.dev 上没有这个服务商的目录。",
 	"refused.catalog-invalid": "pi.dev 返回的目录无法识别。",
-	failed: "刷新失败：{message}"
+	failed: "刷新失败：{message}",
+	"resetRefused.bad-provider": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
+	"resetRefused.unsupported": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
+	"resetRefused.pi-ai-mismatch": "插件和 dsh 加载的不是同一份 pi-ai，无法重置。",
+	resetFailed: "重置失败：{message}"
 };
 const en$2 = {
-	title: "Refresh models",
+	title: "Model list",
 	source: "Source: ",
 	refresh: "Refresh models",
+	reset: "Reset models",
 	dialogTitle: "Refresh {provider} models",
 	loading: "Fetching the model list from pi.dev…",
+	resetDialogTitle: "Reset {provider} models",
+	resetLoading: "Comparing with the built-in model list…",
+	resetIntro: "A reset removes the model list from this provider's settings and goes back to the built-in list dsh ships, which then changes as dsh is upgraded.",
+	resetCapability: "The output limit written with the list (defaultMaxTokens: {value}) is removed too.",
+	resetBuiltIn: "This provider already uses the built-in model list; there is nothing to reset.",
 	"group.added": "New {count}",
 	"group.removed": "Withdrawn {count}",
 	"group.skipped": "Cannot be added {count}",
 	"group.unchanged": "Unchanged {count}",
+	"group.restored": "Restored {count}",
+	"group.dropped": "No longer served {count}",
+	"group.replaced": "Back to built-in details {count}",
 	"hint.removed": "pi.dev no longer lists these models; checked ones stay in the list.",
+	"hint.restored": "In the built-in list but not in the current one.",
+	"hint.dropped": "The built-in list does not have these models. To get them back, refresh models after the reset.",
+	"hint.replaced": "The list gives these models settings of their own; after the reset the built-in catalog describes them.",
 	inherited: "In the built-in catalog; keeps everything the catalog knows",
 	"skip.api": "Uses another protocol than this provider",
 	"skip.endpoint": "Uses another endpoint than this provider",
@@ -790,10 +822,12 @@ const en$2 = {
 	"blocked.expression": "This provider's settings use a !!js expression and cannot be written here; edit cordis.patch.yml instead.",
 	"blocked.overridden": "The llm-pi-ai settings are overridden by the home cordis.patch.yml or a command-line option and cannot be written here.",
 	apply: "Write",
+	resetApply: "Reset",
 	cancel: "Cancel",
 	close: "Close",
 	retry: "Retry",
 	"outcome.applied": "The model list is updated.",
+	"outcome.reset": "The built-in model list is restored.",
 	"outcome.unchanged": "There is nothing to write.",
 	"outcome.stale": "The settings changed after the preview; compared again.",
 	"outcome.rejected": "dsh refused the new settings: {detail}",
@@ -804,8 +838,131 @@ const en$2 = {
 	"refused.catalog-unreachable": "pi.dev cannot be reached; try again later.",
 	"refused.catalog-unknown": "pi.dev has no catalog for this provider.",
 	"refused.catalog-invalid": "pi.dev answered with a catalog that cannot be read.",
-	failed: "Refresh failed: {message}"
+	failed: "Refresh failed: {message}",
+	"resetRefused.bad-provider": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
+	"resetRefused.unsupported": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
+	"resetRefused.pi-ai-mismatch": "This plugin and dsh load different copies of pi-ai, so models cannot be reset.",
+	resetFailed: "Reset failed: {message}"
 };
+
+// \0dsh-css:src/client/models/RefreshSection.module.css.mjs
+const tag$2 = "dsh-better-providers/models/RefreshSection.module.css";
+if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$2}"]`) === null) {
+	const style = document.createElement("style");
+	style.dataset.plugin = "dsh-better-providers";
+	style.dataset.pluginCss = tag$2;
+	style.textContent = "._6jk5xq_panel{border-top:.5px solid var(--dsw-alias-border-l2);min-width:0;color:var(--dsw-alias-label-primary);flex-direction:column;gap:10px;padding-top:12px;font-size:13px;line-height:20px;display:flex}._6jk5xq_header{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;display:flex}._6jk5xq_actions{flex:none;gap:8px;display:flex}._6jk5xq_hint{color:var(--dsw-alias-label-secondary);margin:0}._6jk5xq_source{min-width:0;color:var(--dsw-alias-label-secondary);text-overflow:ellipsis;white-space:nowrap;flex:1 1 0;overflow:hidden}._6jk5xq_url{font-family:var(--ds-font-family-code);font-size:12px}._6jk5xq_warn{color:var(--dsw-alias-state-warn-primary);margin:0}._6jk5xq_error{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:0}._6jk5xq_description{color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;margin:0;font-size:12px;line-height:18px}._6jk5xq_modal{width:min(520px,100%)}._6jk5xq_dialog{min-width:0;max-height:min(60vh,560px);color:var(--dsw-alias-label-primary);flex-direction:column;gap:12px;font-size:13px;line-height:20px;display:flex;overflow-y:auto}._6jk5xq_groups{border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-module-platform);flex-direction:column;gap:12px;min-width:0;padding:12px 14px;display:flex}._6jk5xq_group{flex-direction:column;gap:4px;min-width:0;display:flex}._6jk5xq_group+._6jk5xq_group{border-top:.5px solid var(--dsw-alias-border-l2);padding-top:12px}._6jk5xq_label{color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:18px}._6jk5xq_items{flex-direction:column;margin:0;padding:0;list-style:none;display:flex}._6jk5xq_item{flex-direction:column;gap:2px;min-width:0;padding:8px 0;display:flex}._6jk5xq_item+._6jk5xq_item{border-top:1px dashed var(--dsw-alias-border-l3)}._6jk5xq_itemLine{flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;display:flex}._6jk5xq_itemName{font-weight:500}label._6jk5xq_itemLine{cursor:pointer}label._6jk5xq_itemLine:has(._6jk5xq_check:disabled){cursor:default}._6jk5xq_check{width:14px;height:14px;accent-color:var(--dsw-alias-brand-primary);cursor:inherit;flex:none;align-self:center;margin:0}._6jk5xq_check:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}._6jk5xq_check:disabled{opacity:.5}._6jk5xq_item[data-checkable]>._6jk5xq_description{padding-left:22px}._6jk5xq_itemId{color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code);overflow-wrap:anywhere;font-size:12px}._6jk5xq_toggle{width:100%;height:20px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:0;border-radius:4px;flex:none;align-items:center;gap:8px;padding:0;display:flex}._6jk5xq_toggle:before,._6jk5xq_toggle:after{content:\"\";border-top:1px dashed var(--dsw-alias-border-l3);flex:1}._6jk5xq_toggle:hover,._6jk5xq_toggle:focus-visible{color:var(--dsw-alias-label-primary)}._6jk5xq_toggle:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}._6jk5xq_chevron{transition:transform .16s;display:inline-flex}._6jk5xq_toggle[aria-expanded=true] ._6jk5xq_chevron{transform:rotate(180deg)}@media (prefers-reduced-motion:reduce){._6jk5xq_chevron{transition:none}}@media (pointer:coarse){._6jk5xq_panel button{min-height:44px}}";
+	document.head.appendChild(style);
+}
+var RefreshSection_module_css_default = {
+	"actions": "_6jk5xq_actions",
+	"check": "_6jk5xq_check",
+	"chevron": "_6jk5xq_chevron",
+	"description": "_6jk5xq_description",
+	"dialog": "_6jk5xq_dialog",
+	"error": "_6jk5xq_error",
+	"group": "_6jk5xq_group",
+	"groups": "_6jk5xq_groups",
+	"header": "_6jk5xq_header",
+	"hint": "_6jk5xq_hint",
+	"item": "_6jk5xq_item",
+	"itemId": "_6jk5xq_itemId",
+	"itemLine": "_6jk5xq_itemLine",
+	"itemName": "_6jk5xq_itemName",
+	"items": "_6jk5xq_items",
+	"label": "_6jk5xq_label",
+	"modal": "_6jk5xq_modal",
+	"panel": "_6jk5xq_panel",
+	"source": "_6jk5xq_source",
+	"toggle": "_6jk5xq_toggle",
+	"url": "_6jk5xq_url",
+	"warn": "_6jk5xq_warn"
+};
+
+// src/client/models/Groups.tsx
+/** The groups of models a preview dialog lists, shared by the refresh and the reset dialogs. */
+/** The groups in a tinted panel: a solid line between groups, a dashed one between models. */
+function Groups({ groups, disabled = false, onCheck }) {
+	if (groups.length === 0) return null;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+		className: RefreshSection_module_css_default["groups"],
+		children: groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: RefreshSection_module_css_default["group"],
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: RefreshSection_module_css_default["label"],
+					children: group.heading
+				}),
+				group.hint !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default["description"],
+					children: group.hint
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+					className: RefreshSection_module_css_default["items"],
+					children: group.items.map((item) => {
+						const kind = group.kind;
+						const text = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: RefreshSection_module_css_default["itemName"],
+							children: item.name
+						}), item.name !== item.id && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+							className: RefreshSection_module_css_default["itemId"],
+							children: item.id
+						})] });
+						const checkable = item.checked !== void 0 && (kind === "added" || kind === "removed");
+						return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+							className: RefreshSection_module_css_default["item"],
+							"data-checkable": checkable || void 0,
+							children: [checkable ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+								className: RefreshSection_module_css_default["itemLine"],
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+									type: "checkbox",
+									className: RefreshSection_module_css_default["check"],
+									checked: item.checked,
+									disabled,
+									onChange: (event) => {
+										onCheck?.(kind, item.id, event.target.checked);
+									}
+								}), text]
+							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: RefreshSection_module_css_default["itemLine"],
+								children: text
+							}), item.details.map((detail) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: RefreshSection_module_css_default["description"],
+								children: detail
+							}, detail))]
+						}, item.id);
+					})
+				})
+			]
+		}, group.kind))
+	});
+}
+/** A dashed divider with a chevron in its middle; the chevron turns over when the folded groups open. */
+function Folded({ children, showLabel, hideLabel }) {
+	const [open, setOpen] = (0, react.useState)(false);
+	const id = (0, react.useId)();
+	const label = open ? hideLabel : showLabel;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+		type: "button",
+		className: RefreshSection_module_css_default["toggle"],
+		"aria-expanded": open,
+		"aria-controls": id,
+		"aria-label": label,
+		title: label,
+		onClick: () => {
+			setOpen((value) => !value);
+		},
+		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			className: RefreshSection_module_css_default["chevron"],
+			"aria-hidden": "true",
+			children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, { size: 14 })
+		})
+	}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+		id,
+		hidden: !open,
+		children: open && children
+	})] });
+}
 
 // src/client/models/model.ts
 /** Every new model added, every withdrawn one kept. */
@@ -887,6 +1044,60 @@ function describePreview(preview, choice, t) {
 		canApply: canWrite && changes(preview, choice)
 	};
 }
+/** What a reset preview shows: what the reset removes, then the models it changes, the untouched ones folded. */
+function describeReset(preview, t) {
+	if (!preview.listed) return {
+		notes: [{
+			tone: "hint",
+			text: t("resetBuiltIn")
+		}],
+		groups: [],
+		offersChange: false,
+		canApply: false
+	};
+	const notes = [];
+	if (preview.blocked !== void 0) notes.push({
+		tone: "error",
+		text: t(`blocked.${preview.blocked}`)
+	});
+	notes.push({
+		tone: "hint",
+		text: t("resetIntro")
+	});
+	if (preview.defaultMaxTokens !== void 0) notes.push({
+		tone: "hint",
+		text: t("resetCapability", { value: preview.defaultMaxTokens })
+	});
+	if (preview.blocked === void 0 && preview.firstWrite) notes.push({
+		tone: "warn",
+		text: t("firstWrite")
+	});
+	const groups = [];
+	const add = (kind, models) => {
+		if (models.length === 0) return;
+		groups.push({
+			kind,
+			heading: t(`group.${kind}`, { count: models.length }),
+			...kind === "unchanged" ? {} : { hint: t(`hint.${kind}`) },
+			items: models.map((model) => ({
+				id: model.id,
+				name: model.name,
+				details: []
+			})),
+			folded: kind === "unchanged"
+		});
+	};
+	add("dropped", preview.dropped);
+	add("replaced", preview.replaced);
+	add("restored", preview.restored);
+	add("unchanged", preview.unchanged);
+	return {
+		notes,
+		groups,
+		offersChange: true,
+		canApply: preview.blocked === void 0
+	};
+}
 function outcomeEffect(outcome, t) {
 	switch (outcome.status) {
 		case "applied":
@@ -909,51 +1120,154 @@ function outcomeEffect(outcome, t) {
 		};
 	}
 }
+/** What a reset's outcome does to its dialog; it differs from a refresh's only in what it says of a write. */
+function resetEffect(outcome, t) {
+	return outcome.status === "applied" ? {
+		kind: "close",
+		notice: t("outcome.reset")
+	} : outcomeEffect(outcome, t);
+}
 /** Why a Remote call failed, worded. */
 function failureText(result, t) {
 	return "refused" in result ? t(`refused.${result.refused}`) : t("failed", { message: result.failed });
 }
-
-// \0dsh-css:src/client/models/RefreshSection.module.css.mjs
-const tag$2 = "dsh-better-providers/models/RefreshSection.module.css";
-if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$2}"]`) === null) {
-	const style = document.createElement("style");
-	style.dataset.plugin = "dsh-better-providers";
-	style.dataset.pluginCss = tag$2;
-	style.textContent = "._6jk5xq_panel{border-top:.5px solid var(--dsw-alias-border-l2);min-width:0;color:var(--dsw-alias-label-primary);flex-direction:column;gap:10px;padding-top:12px;font-size:13px;line-height:20px;display:flex}._6jk5xq_header{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;display:flex}._6jk5xq_hint{color:var(--dsw-alias-label-secondary);margin:0}._6jk5xq_source{min-width:0;color:var(--dsw-alias-label-secondary);text-overflow:ellipsis;white-space:nowrap;flex:1 1 0;overflow:hidden}._6jk5xq_url{font-family:var(--ds-font-family-code);font-size:12px}._6jk5xq_warn{color:var(--dsw-alias-state-warn-primary);margin:0}._6jk5xq_error{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:0}._6jk5xq_description{color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;margin:0;font-size:12px;line-height:18px}._6jk5xq_modal{width:min(520px,100%)}._6jk5xq_dialog{min-width:0;max-height:min(60vh,560px);color:var(--dsw-alias-label-primary);flex-direction:column;gap:12px;font-size:13px;line-height:20px;display:flex;overflow-y:auto}._6jk5xq_groups{border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-module-platform);flex-direction:column;gap:12px;min-width:0;padding:12px 14px;display:flex}._6jk5xq_group{flex-direction:column;gap:4px;min-width:0;display:flex}._6jk5xq_group+._6jk5xq_group{border-top:.5px solid var(--dsw-alias-border-l2);padding-top:12px}._6jk5xq_label{color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:18px}._6jk5xq_items{flex-direction:column;margin:0;padding:0;list-style:none;display:flex}._6jk5xq_item{flex-direction:column;gap:2px;min-width:0;padding:8px 0;display:flex}._6jk5xq_item+._6jk5xq_item{border-top:1px dashed var(--dsw-alias-border-l3)}._6jk5xq_itemLine{flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;display:flex}._6jk5xq_itemName{font-weight:500}label._6jk5xq_itemLine{cursor:pointer}label._6jk5xq_itemLine:has(._6jk5xq_check:disabled){cursor:default}._6jk5xq_check{width:14px;height:14px;accent-color:var(--dsw-alias-brand-primary);cursor:inherit;flex:none;align-self:center;margin:0}._6jk5xq_check:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}._6jk5xq_check:disabled{opacity:.5}._6jk5xq_item[data-checkable]>._6jk5xq_description{padding-left:22px}._6jk5xq_itemId{color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code);overflow-wrap:anywhere;font-size:12px}._6jk5xq_toggle{width:100%;height:20px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:0;border-radius:4px;flex:none;align-items:center;gap:8px;padding:0;display:flex}._6jk5xq_toggle:before,._6jk5xq_toggle:after{content:\"\";border-top:1px dashed var(--dsw-alias-border-l3);flex:1}._6jk5xq_toggle:hover,._6jk5xq_toggle:focus-visible{color:var(--dsw-alias-label-primary)}._6jk5xq_toggle:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}._6jk5xq_chevron{transition:transform .16s;display:inline-flex}._6jk5xq_toggle[aria-expanded=true] ._6jk5xq_chevron{transform:rotate(180deg)}@media (prefers-reduced-motion:reduce){._6jk5xq_chevron{transition:none}}@media (pointer:coarse){._6jk5xq_panel button{min-height:44px}}";
-	document.head.appendChild(style);
+/** Why a reset's Remote call failed, worded. */
+function resetFailureText(result, t) {
+	return "refused" in result ? t(`resetRefused.${result.refused}`) : t("resetFailed", { message: result.failed });
 }
-var RefreshSection_module_css_default = {
-	"check": "_6jk5xq_check",
-	"chevron": "_6jk5xq_chevron",
-	"description": "_6jk5xq_description",
-	"dialog": "_6jk5xq_dialog",
-	"error": "_6jk5xq_error",
-	"group": "_6jk5xq_group",
-	"groups": "_6jk5xq_groups",
-	"header": "_6jk5xq_header",
-	"hint": "_6jk5xq_hint",
-	"item": "_6jk5xq_item",
-	"itemId": "_6jk5xq_itemId",
-	"itemLine": "_6jk5xq_itemLine",
-	"itemName": "_6jk5xq_itemName",
-	"items": "_6jk5xq_items",
-	"label": "_6jk5xq_label",
-	"modal": "_6jk5xq_modal",
-	"panel": "_6jk5xq_panel",
-	"source": "_6jk5xq_source",
-	"toggle": "_6jk5xq_toggle",
-	"url": "_6jk5xq_url",
-	"warn": "_6jk5xq_warn"
-};
+
+// src/client/models/ResetDialog.tsx
+/**
+* The reset dialog of a built-in pi-ai provider card: what going back to the
+* built-in model list changes, and a button that does it. What shows when is
+* decided by `describeReset`; this file lays it out.
+*/
+function ResetDialog({ provider, name, remote, t, onClose }) {
+	const [state, setState] = (0, react.useState)({ phase: "loading" });
+	const [note, setNote] = (0, react.useState)();
+	const [busy, setBusy] = (0, react.useState)(false);
+	const [round, setRound] = (0, react.useState)(0);
+	(0, react.useEffect)(() => {
+		let current = true;
+		setState({ phase: "loading" });
+		settle(() => remote.previewReset(provider)).then((result) => {
+			if (!current) return;
+			setState(result.ok ? {
+				phase: "ready",
+				preview: result.value
+			} : {
+				phase: "failed",
+				text: resetFailureText(result, t)
+			});
+		});
+		return () => {
+			current = false;
+		};
+	}, [provider, round]);
+	const shown = state.phase === "ready" ? describeReset(state.preview, t) : void 0;
+	const apply = () => {
+		if (state.phase !== "ready") return;
+		setBusy(true);
+		setNote(void 0);
+		settle(() => remote.applyReset(state.preview.id)).then((result) => {
+			setBusy(false);
+			if (!result.ok) {
+				setNote({
+					tone: "error",
+					text: resetFailureText(result, t)
+				});
+				return;
+			}
+			const effect = resetEffect(result.value, t);
+			if (effect.kind === "close") onClose(effect.notice);
+			else if (effect.kind === "preview-again") {
+				setNote({
+					tone: "hint",
+					text: effect.notice
+				});
+				setRound((value) => value + 1);
+			} else setNote({
+				tone: "error",
+				text: effect.text
+			});
+		});
+	};
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Modal, {
+		open: true,
+		className: RefreshSection_module_css_default["modal"],
+		title: t("resetDialogTitle", { provider: name }),
+		closeLabel: t("cancel"),
+		onClose: () => {
+			onClose();
+		},
+		footer: shown?.offersChange === false ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "outline",
+			onClick: () => {
+				onClose();
+			},
+			children: t("close")
+		}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "outline",
+			onClick: () => {
+				onClose();
+			},
+			children: t("cancel")
+		}), state.phase === "failed" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "primary",
+			onClick: () => {
+				setNote(void 0);
+				setRound((value) => value + 1);
+			},
+			children: t("retry")
+		}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "primary",
+			disabled: busy || shown?.canApply !== true,
+			onClick: apply,
+			children: t("resetApply")
+		})] }),
+		children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: RefreshSection_module_css_default["dialog"],
+			children: [
+				state.phase === "loading" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default["hint"],
+					role: "status",
+					children: t("resetLoading")
+				}),
+				state.phase === "failed" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default["error"],
+					role: "alert",
+					children: state.text
+				}),
+				note !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default[note.tone],
+					role: note.tone === "error" ? "alert" : "status",
+					children: note.text
+				}),
+				shown !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+					shown.notes.map((line) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: RefreshSection_module_css_default[line.tone],
+						children: line.text
+					}, line.text)),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Groups, { groups: shown.groups.filter((group) => !group.folded) }),
+					shown.groups.some((group) => group.folded) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Folded, {
+						showLabel: t("showUnchanged"),
+						hideLabel: t("hideUnchanged"),
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Groups, { groups: shown.groups.filter((group) => group.folded) })
+					})
+				] })
+			]
+		})
+	});
+}
 
 // src/client/models/RefreshSection.tsx
 /**
-* Model refresh on a built-in pi-ai provider card: one row naming where the
-* models are read from, with a button that opens a dialog comparing the route
-* with pi-ai's newest catalog there. The new models
-* are checked to add and the withdrawn ones to keep; writing applies the choice.
-* What shows when is decided by `describePreview`; this file lays it out.
+* The models row on a built-in pi-ai provider card: where the models are read
+* from, a button that opens a dialog comparing the route with pi-ai's newest
+* catalog there, and one that opens the dialog resetting the route to the built-in
+* list (ResetDialog.tsx). In the refresh dialog the new models are checked to add
+* and the withdrawn ones to keep; writing applies the choice. What shows when is
+* decided by `describePreview`; this file lays it out.
 */
 function RefreshSection(props) {
 	const { provider, configured } = props;
@@ -961,8 +1275,12 @@ function RefreshSection(props) {
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Section$2, { ...props }, provider.provider);
 }
 function Section$2({ provider, remote, t }) {
-	const [open, setOpen] = (0, react.useState)(false);
+	const [open, setOpen] = (0, react.useState)();
 	const [notice, setNotice] = (0, react.useState)();
+	const close = (next) => {
+		setOpen(void 0);
+		setNotice(next);
+	};
 	const source = `${CATALOG_SOURCE}/${provider.provider}`;
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
 		className: RefreshSection_module_css_default["panel"],
@@ -977,14 +1295,25 @@ function Section$2({ provider, remote, t }) {
 						className: RefreshSection_module_css_default["url"],
 						children: source
 					})]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-					variant: "outline",
-					size: "sm",
-					onClick: () => {
-						setNotice(void 0);
-						setOpen(true);
-					},
-					children: t("refresh")
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: RefreshSection_module_css_default["actions"],
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						variant: "outline",
+						size: "sm",
+						onClick: () => {
+							setNotice(void 0);
+							setOpen("refresh");
+						},
+						children: t("refresh")
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						variant: "outline",
+						size: "sm",
+						onClick: () => {
+							setNotice(void 0);
+							setOpen("reset");
+						},
+						children: t("reset")
+					})]
 				})]
 			}),
 			notice !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
@@ -992,15 +1321,19 @@ function Section$2({ provider, remote, t }) {
 				role: "status",
 				children: notice
 			}),
-			open && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RefreshDialog, {
+			open === "refresh" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(RefreshDialog, {
 				provider: provider.provider,
 				name: provider.displayName,
 				remote,
 				t,
-				onClose: (next) => {
-					setOpen(false);
-					setNotice(next);
-				}
+				onClose: close
+			}),
+			open === "reset" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ResetDialog, {
+				provider: provider.provider,
+				name: provider.displayName,
+				remote,
+				t,
+				onClose: close
 			})
 		]
 	});
@@ -1124,7 +1457,8 @@ function RefreshDialog({ provider, name, remote, t, onClose }) {
 						onCheck: check
 					}),
 					shown.groups.some((group) => group.folded) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Folded, {
-						t,
+						showLabel: t("showUnchanged"),
+						hideLabel: t("hideUnchanged"),
 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Groups, {
 							groups: shown.groups.filter((group) => group.folded),
 							disabled: busy || !shown.canWrite,
@@ -1135,88 +1469,6 @@ function RefreshDialog({ provider, name, remote, t, onClose }) {
 			]
 		})
 	});
-}
-/** The groups in a tinted panel: a solid line between groups, a dashed one between models. */
-function Groups({ groups, disabled, onCheck }) {
-	if (groups.length === 0) return null;
-	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-		className: RefreshSection_module_css_default["groups"],
-		children: groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: RefreshSection_module_css_default["group"],
-			children: [
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: RefreshSection_module_css_default["label"],
-					children: group.heading
-				}),
-				group.hint !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-					className: RefreshSection_module_css_default["description"],
-					children: group.hint
-				}),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
-					className: RefreshSection_module_css_default["items"],
-					children: group.items.map((item) => {
-						const kind = group.kind;
-						const text = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: RefreshSection_module_css_default["itemName"],
-							children: item.name
-						}), item.name !== item.id && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
-							className: RefreshSection_module_css_default["itemId"],
-							children: item.id
-						})] });
-						const checkable = item.checked !== void 0 && (kind === "added" || kind === "removed");
-						return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
-							className: RefreshSection_module_css_default["item"],
-							"data-checkable": checkable || void 0,
-							children: [checkable ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-								className: RefreshSection_module_css_default["itemLine"],
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
-									type: "checkbox",
-									className: RefreshSection_module_css_default["check"],
-									checked: item.checked,
-									disabled,
-									onChange: (event) => {
-										onCheck(kind, item.id, event.target.checked);
-									}
-								}), text]
-							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: RefreshSection_module_css_default["itemLine"],
-								children: text
-							}), item.details.map((detail) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: RefreshSection_module_css_default["description"],
-								children: detail
-							}, detail))]
-						}, item.id);
-					})
-				})
-			]
-		}, group.kind))
-	});
-}
-/** A dashed divider with a chevron in its middle; the chevron turns over when the folded groups open. */
-function Folded({ children, t }) {
-	const [open, setOpen] = (0, react.useState)(false);
-	const id = (0, react.useId)();
-	const label = t(open ? "hideUnchanged" : "showUnchanged");
-	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-		type: "button",
-		className: RefreshSection_module_css_default["toggle"],
-		"aria-expanded": open,
-		"aria-controls": id,
-		"aria-label": label,
-		title: label,
-		onClick: () => {
-			setOpen((value) => !value);
-		},
-		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-			className: RefreshSection_module_css_default["chevron"],
-			"aria-hidden": "true",
-			children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, { size: 14 })
-		})
-	}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-		id,
-		hidden: !open,
-		children: open && children
-	})] });
 }
 
 // src/client/models/index.ts
