@@ -11,6 +11,12 @@ export interface Checkpoint {
   /** Seq of the dsh assistant event that closed the native turn. */
   seq: number
   cut: NativeCut
+  /**
+   * dsh id of that assistant message. A fork inherits the message with its id, so
+   * the fork finds the checkpoint by it without knowing which session it came from.
+   * Absent on checkpoints written before the id was kept.
+   */
+  message?: string
 }
 export interface SessionRecord {
   harness: HarnessId
@@ -27,8 +33,11 @@ export interface SessionRecord {
   /** Directory the native session was last opened in. */
   cwd?: string
   /**
-   * The dsh session this one was forked from. dsh 0.2.3 no longer records it in
-   * the header of an ordinary fork; the Agent-layer factory gets it as `parentSource`.
+   * The dsh session this one was forked from, when the Agent-layer factory was
+   * told it as `parentSource` (a subagent fork). dsh 0.2.3 does not record the
+   * parent in the header of an ordinary fork, and since 0.2.3-alpha.4 the session
+   * controller's fork does not name it to the factory either. Only checkpoints
+   * without a `message` still need it.
    */
   forkedFrom?: string
   checkpoints: Checkpoint[]
@@ -43,6 +52,8 @@ export interface SessionStore {
     sessionId: string,
     change: (record: SessionRecord | undefined) => SessionRecord,
   ): Promise<SessionRecord>
+  /** The checkpoint some session recorded for this assistant message, whichever session ran the turn. */
+  checkpointOf(message: string): Promise<Checkpoint | undefined>
   close(): Promise<void>
 }
 
@@ -63,7 +74,7 @@ const recordSchema = z.object({
   cwd: z.string().min(1).optional(),
   forkedFrom: z.string().min(1).optional(),
   checkpoints: z
-    .array(z.object({ seq: z.number().int().nonnegative(), cut: z.object({ ref, at: z.string().min(1) }) }))
+    .array(z.object({ seq: z.number().int().nonnegative(), cut: z.object({ ref, at: z.string().min(1) }), message: z.string().min(1).optional() }))
     .max(CHECKPOINT_LIMIT),
   forwarded: z.array(z.string()).max(FORWARDED_LIMIT),
 })
@@ -119,6 +130,14 @@ export function openSessionStore(domains: Pick<DomainFacility, 'open'>): Session
   return {
     read,
     update: updates.update,
+    async checkpointOf(message) {
+      // The table is held in memory and a session keeps at most CHECKPOINT_LIMIT checkpoints.
+      for (const [, record] of (await table()).entries()) {
+        const found = (record as SessionRecord).checkpoints.find((checkpoint) => checkpoint.message === message)
+        if (found) return found
+      }
+      return undefined
+    },
     async close() {
       await updates.settle()
       await (await opening.catch(() => undefined))?.close()
@@ -133,7 +152,19 @@ export function memoryStore(): SessionStore & { records: Map<string, SessionReco
   const updates = serialized(read, async (id, record) => {
     records.set(id, structuredClone(record))
   })
-  return { records, read, update: updates.update, close: updates.settle }
+  return {
+    records,
+    read,
+    update: updates.update,
+    async checkpointOf(message) {
+      for (const record of records.values()) {
+        const found = record.checkpoints.find((checkpoint) => checkpoint.message === message)
+        if (found) return structuredClone(found)
+      }
+      return undefined
+    },
+    close: updates.settle,
+  }
 }
 
 export function emptyRecord(harness: HarnessId): SessionRecord {

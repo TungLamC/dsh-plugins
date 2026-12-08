@@ -110,7 +110,7 @@ test('continuing a terminal session resumes it, with a notice until the first tu
   const first = await open()
   assert.deepEqual(first.request.origin, { kind: 'resume', ref: { harness: 'claude-code', id: A } })
   assert.match(first.notice ?? '', /接着终端里的 Claude Code 会话「terminal work」继续/)
-  await runtime.committed('session-t', 'claude-code', 3, { ref: { harness: 'claude-code', id: A }, at: 'm1' })
+  await runtime.committed('session-t', 'claude-code', 3, { ref: { harness: 'claude-code', id: A }, at: 'm1' }, 'message-1')
   assert.equal(store.records.get('session-t')?.adopted, undefined)
   const later = await open()
   assert.deepEqual(later.request.origin, { kind: 'resume', ref: { harness: 'claude-code', id: A } })

@@ -9,12 +9,13 @@
  * Without one it is dsh's loop.
  *
  * The native branch repeats the factory lifecycle of dsh's loop
- * (`initializeAgent`, `createStoredSession`, `appendUnstoredSuffix`,
- * `resumeWith` in `@deepseek-ai/dsh-agent-loop`): prepare the Session, take
- * the write handle and store the seed, enter and announce the Session, give
- * back an interrupted claim, run setup and its commit, enter and announce the
- * Agent, roll back on failure, and tear down in order. A resume closes a turn
- * a crash left open.
+ * (`createAgent`, `createFromData`, `resumeWith`, `initializeAgent` in
+ * `@deepseek-ai/dsh-agent-loop`): create or open the Session's data, which
+ * takes the write ownership, construct the Session from it and store what
+ * storage has not received, enter and announce the Session, give back an
+ * interrupted claim, run setup and its commit, enter and announce the Agent,
+ * roll back on failure, and tear down in order. Opening the data for a resume
+ * closes a turn a crash left open.
  *
  * A blank session changes presets without a new Agent (dsh's Web reuses
  * blank sessions). When the preset now wants the other kind of Agent, the
@@ -22,19 +23,22 @@
  * session, which comes back on the right kind; pending input moves along.
  */
 import { Service, type Context } from '@deepseek-ai/cordis'
-import type { Agent, AgentHandle, AgentOptions, AgentSetup, CreateAgentOptions, ResumeAgentOptions, SessionStartSource } from '@deepseek-ai/dsh-agent'
+import type {
+  Agent,
+  AgentHandle,
+  AgentOptions,
+  AgentSetup,
+  CreateAgentFromDataOptions,
+  CreateAgentOptions,
+  ResumeAgentOptions,
+  SessionStartSource,
+} from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { errorChain } from '@deepseek-ai/dsh-llm'
-import {
-  interruptedTurnClosers,
-  SessionLogOffset,
-  SessionPreparation,
-  type Session,
-  type SessionEvent,
-  type SessionId,
-  type UserMessage,
-} from '@deepseek-ai/dsh-session'
-import type { SessionHandle, SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
+import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
+import type { SessionHandle } from '@deepseek-ai/dsh-session-persistence'
+import { SessionPreparation } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { PROVIDERS, type HarnessId } from '../shared/types.ts'
@@ -53,19 +57,15 @@ export interface NativeDriver {
   log(message: string): void
 }
 
-interface StoredSession {
-  readonly handle: SessionHandle
-  storedCount: number
-}
-
 interface NativeInitialization {
   readonly session: Session
+  /** The data `session` was constructed from; the initialization closes it on rollback and at teardown. */
+  readonly data: SessionData
   readonly harness: HarnessId
   /** The events the Session starts with: a fork seed, or the stored log plus its closers. */
   readonly history: readonly SessionEvent[]
   readonly agentOptions: AgentOptions
   readonly source: SessionStartSource
-  readonly stored?: StoredSession | undefined
   readonly setup?: AgentSetup | undefined
   readonly signal?: AbortSignal | undefined
 }
@@ -98,6 +98,16 @@ async function storedPreset(handle: SessionHandle, signal: AbortSignal | undefin
     }
     if (events.length < 64) return preset
   }
+}
+
+/** The preset a session's data runs, read the way `storedPreset` reads a stored one. */
+function dataPreset(data: SessionData, events: readonly SessionEvent[]): string | undefined {
+  let preset = data.header.agentPreset
+  for (const event of events) {
+    if (event.type === 'turn/start') break
+    if (event.type === 'agent-preset/selected') preset = (event.data as { agentPreset: string }).agentPreset
+  }
+  return preset
 }
 
 /** The last model this harness's provider recorded. */
@@ -159,6 +169,26 @@ export default class NativeAwareLoop extends AgentLoop {
     return this.published(handle)
   }
 
+  /**
+   * dsh's session controller forks through here. The child's data arrives without
+   * naming its parent; the first open finds the native conversation to fork by the
+   * assistant message the child inherited (`SessionRuntime`).
+   */
+  override async createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> {
+    let history: readonly SessionEvent[]
+    try {
+      history = await data.readEvents()
+    } catch (error) {
+      await data.close().catch(() => {})
+      throw error
+    }
+    const harness = this.driver?.harnessOf(dataPreset(data, history))
+    const handle = harness
+      ? await this.nativeFromData(ownerCtx, data, history, options, harness)
+      : await super.createFromData(ownerCtx, data, options)
+    return this.published(handle)
+  }
+
   override async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle> {
     const persistence = this.host.get('sessionPersistence')
     const driver = this.driver
@@ -171,7 +201,8 @@ export default class NativeAwareLoop extends AgentLoop {
         await handle.close()
       }
     }
-    const handle = harness && persistence ? await this.resumeNative(ownerCtx, persistence, options, harness) : await super.resume(ownerCtx, options)
+    // A harness was found only through a mounted persistence backend, which the resume needs too.
+    const handle = harness ? await this.resumeNative(ownerCtx, options, harness) : await super.resume(ownerCtx, options)
     return this.published(handle)
   }
 
@@ -247,23 +278,25 @@ export default class NativeAwareLoop extends AgentLoop {
   // ---- the native branch of the factory lifecycle ----
 
   private async createNative(ownerCtx: Context, options: CreateAgentOptions, harness: HarnessId): Promise<AgentHandle> {
-    const preparation = SessionPreparation.create(
-      this.host.sessions.prepare(options.sessionId, {
-        ...(options.seed === undefined ? {} : { seed: options.seed }),
-        ...(options.meta === undefined ? {} : { meta: options.meta }),
-        ...(options.inheritedEventCount === undefined ? {} : { inheritedEventCount: options.inheritedEventCount }),
-      }),
-    )
+    const id = options.sessionId
+    // Before anything is stored: a stored fork without this record would open a blank native conversation.
+    if (options.parentSource) await this.driver?.forked(id, harness, options.parentSource.sessionId)
+    // Creating the data takes the write ownership and stores the seed; a fork stores its parent's prefix with it.
+    const creating = this.host.sessionData.create(id, options.meta === undefined ? undefined : { ...options.meta }, options)
+    const data = options.signal ? await this.owned(creating, options.signal, id) : await creating
+    let preparation: SessionPreparation
     try {
-      if (options.parentSource) await this.driver?.forked(options.sessionId, harness, options.parentSource.sessionId)
-      const stored = options.signal
-        ? await raceAbort(this.storeNew(preparation.session, options.signal, options.parentSource), options.signal, options.sessionId)
-        : await this.storeNew(preparation.session, undefined, options.parentSource)
+      preparation = SessionPreparation.create(this.host.sessions.prepare(data, { mode: 'create' }))
+    } catch (error) {
+      await data.close().catch(() => {})
+      throw error
+    }
+    try {
       return await this.initializeNative(ownerCtx, {
         session: preparation.session,
+        data,
         harness,
         history: options.seed ?? [],
-        stored,
         agentOptions: options.agentOptions ?? {},
         setup: options.setup,
         signal: options.signal,
@@ -274,35 +307,50 @@ export default class NativeAwareLoop extends AgentLoop {
     }
   }
 
-  /** Take a fresh session's write ownership; a fork stores its parent's prefix with it. */
-  private async storeNew(
-    session: Session,
-    signal: AbortSignal | undefined,
-    parentSource: CreateAgentOptions['parentSource'],
-  ): Promise<StoredSession | undefined> {
-    const persistence = this.host.get('sessionPersistence')
-    if (!persistence) return undefined
-    // dsh's loop stores the constructor log the same way; it is the one deprecated read this uses.
-    // oxlint-disable-next-line typescript/no-deprecated
-    const fork = parentSource === undefined ? undefined : { ...parentSource, events: session.snapshotEvents() }
-    const handle = await persistence.create(session.header, {
-      inheritedEventCount: session.inheritedEventCount,
-      ...(fork ? { parentSource: fork } : {}),
-      ...(signal ? { signal } : {}),
-    })
-    return { handle, storedCount: fork?.events.length ?? 0 }
+  /** A NativeAgent on data the caller hands over; the data is closed on failure and at teardown. */
+  private async nativeFromData(
+    ownerCtx: Context,
+    data: SessionData,
+    history: readonly SessionEvent[],
+    options: CreateAgentFromDataOptions,
+    harness: HarnessId,
+  ): Promise<AgentHandle> {
+    let preparation: SessionPreparation
+    try {
+      preparation = SessionPreparation.create(this.host.sessions.prepare(data, { mode: options.mode }))
+      // A cancelled handover stores no resume marker; the initialization reports the cancellation.
+      if (options.mode === 'restore' && options.signal?.aborted !== true) await data.flush()
+    } catch (error) {
+      await data.close().catch(() => {})
+      throw error
+    }
+    try {
+      return await this.initializeNative(ownerCtx, {
+        session: preparation.session,
+        data,
+        harness,
+        history,
+        agentOptions: options.agentOptions ?? {},
+        setup: options.setup,
+        signal: options.signal,
+        source: options.mode === 'create' ? 'startup' : 'resume',
+      })
+    } finally {
+      preparation[Symbol.dispose]()
+    }
   }
 
-  /** Store the events appended since the stored cursor. */
-  private async storeSuffix(stored: StoredSession | undefined, session: Session): Promise<void> {
-    if (!stored) return
-    // oxlint-disable-next-line typescript/no-deprecated
-    const suffix = session.snapshotEvents(SessionLogOffset(stored.storedCount))
-    if (suffix.length) await stored.handle.append(suffix)
-    stored.storedCount += suffix.length
+  /** Await data being created or opened, or throw as soon as `signal` aborts; data that arrives after that is closed. */
+  private async owned(pending: Promise<SessionData>, signal: AbortSignal, id: SessionId): Promise<SessionData> {
+    try {
+      return await raceAbort(pending, signal, id)
+    } catch (error) {
+      void pending.then((late) => late.close(), () => {})
+      throw error
+    }
   }
 
-  private async resumeNative(ownerCtx: Context, persistence: SessionPersistence, options: ResumeAgentOptions, harness: HarnessId): Promise<AgentHandle> {
+  private async resumeNative(ownerCtx: Context, options: ResumeAgentOptions, harness: HarnessId): Promise<AgentHandle> {
     const id = options.resumeSessionId
     const ownerAbort = new AbortController()
     const unfollowOwner = ownerCtx.effect(
@@ -310,46 +358,29 @@ export default class NativeAwareLoop extends AgentLoop {
       `nativeAwareLoop.resume-load(${id})`,
     )
     const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), ownerAbort.signal, this.teardown.signal])
-    let handle: SessionHandle | undefined
+    let data: SessionData | undefined
     let preparation: SessionPreparation | undefined
-    let stored: StoredSession | undefined
-    let history: SessionEvent[] = []
+    let history: readonly SessionEvent[] = []
     try {
       try {
         // Write ownership first: it excludes a concurrent resume of the same session.
-        const opening = persistence.open(id, 'write', { signal })
-        handle = await raceAbort(opening, signal, id).catch((error: unknown) => {
-          void opening.then((late: SessionHandle) => late.close(), () => {})
-          throw error
-        })
-        const read = await handle.read(0, undefined, { signal })
-        signal.throwIfAborted()
-        // A turn a crash left open gets its closers, appended like any batch.
-        const closers = interruptedTurnClosers(read.events)
-        if (closers.length) await handle.append(closers)
-        history = [...read.events, ...closers]
-        preparation = SessionPreparation.create(
-          this.host.sessions.prepare(id, {
-            seed: history,
-            meta: structuredClone(handle.header),
-            inheritedEventCount: handle.inheritedEventCount,
-            eventState: read.eventState,
-          }),
-        )
-        stored = { handle, storedCount: history.length }
-        await this.storeSuffix(stored, preparation.session)
+        // Opening reads the stored log and stores the closers of a turn a crash left open.
+        data = await this.owned(this.host.sessionData.open(id, { mode: 'write', signal }), signal, id)
+        history = await data.readEvents()
+        preparation = SessionPreparation.create(this.host.sessions.prepare(data, { mode: 'restore' }))
+        await data.flush()
       } finally {
         await unfollowOwner()
       }
       ownerCtx.fiber.assertActive()
       if (this.teardown.signal.aborted) throw new Error('agent loop is not active')
-      const owned = stored
-      handle = undefined // the initialization owns the write handle from here on
+      const owned = data
+      data = undefined // the initialization owns the data from here on
       return await this.initializeNative(ownerCtx, {
         session: preparation.session,
+        data: owned,
         harness,
         history,
-        stored: owned,
         agentOptions: options.agentOptions ?? {},
         setup: options.setup,
         signal: options.signal,
@@ -357,18 +388,18 @@ export default class NativeAwareLoop extends AgentLoop {
       })
     } finally {
       preparation?.[Symbol.dispose]()
-      await handle?.close().catch(() => {})
+      await data?.close().catch(() => {})
     }
   }
 
   /** From an acquired Session to a published NativeAgent, with rollback and ordered teardown. */
   private async initializeNative(ownerCtx: Context, init: NativeInitialization): Promise<AgentHandle> {
-    const { session, harness, stored, setup, signal: callerSignal } = init
+    const { session, data, harness, setup, signal: callerSignal } = init
     const id = session.id
     const driver = this.driver
     const loopCtx = this.host
     if (!driver) {
-      await stored?.handle.close().catch(() => {})
+      await data.close().catch(() => {})
       throw new Error('the native driver went away')
     }
     const abort = new AbortController()
@@ -384,7 +415,7 @@ export default class NativeAwareLoop extends AgentLoop {
     let publication: PromiseWithResolvers<void> | undefined
     let disposing: Promise<void> | undefined
     let ready = false
-    // Reverse order, once: stop the agent, unwind its scope, close the write handle, leave the registries.
+    // Reverse order, once: stop the agent, unwind its scope, close the data and its write handle, leave the registries.
     const teardown = (): Promise<void> =>
       (disposing ??= (async () => {
         abort.abort(new Error(`agent "${id}" lifecycle disposed`))
@@ -406,7 +437,7 @@ export default class NativeAwareLoop extends AgentLoop {
           failures.push(error)
         }
         try {
-          await stored?.handle.close()
+          await data.close()
         } catch (error) {
           failures.push(error)
         }
@@ -474,7 +505,8 @@ export default class NativeAwareLoop extends AgentLoop {
         publication = Promise.withResolvers<void>()
         try {
           assertLive()
-          await this.storeSuffix(stored, session)
+          // Before the Session enters the store: from then on the backend stores live events itself.
+          await data.flush()
           assertLive()
           detachSession = live.ctx.sessions.enter(session)
           live.ctx.sessions.announce(session)

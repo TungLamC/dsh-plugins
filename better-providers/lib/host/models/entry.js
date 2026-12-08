@@ -7,7 +7,8 @@
  * entry can carry (pricing, input limits, the switches dsh withholds) the model
  * goes without until an installed catalog describes it.
  */
-const RESPONSES = ['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode', 'supportsLongCacheRetention'];
+const RESPONSES = ['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode', 'supportsLongCacheRetention', 'promptCacheKeyMode'];
+const STRICT_MODE = ['supportsStrictMode'];
 /**
  * The compatibility switches llm-pi-ai lets a profile set, by protocol; a protocol
  * absent here takes none. Mirrors llm-pi-ai's compat gates, which a contract test
@@ -19,16 +20,19 @@ export const OFFERED_COMPAT = {
         'maxTokensField', 'requiresToolResultName', 'requiresAssistantAfterToolResult', 'requiresThinkingAsText',
         'requiresReasoningContentOnAssistantMessages', 'thinkingFormat', 'chatTemplateKwargs', 'chatTemplateArgs',
         'supportsThinkingTokenBudget', 'thinkingTokenBudgetField', 'vllmPriority', 'supportsStrictMode', 'cacheControlFormat',
-        'supportsLongCacheRetention',
+        'supportsLongCacheRetention', 'requiresNonNullAssistantContent', 'requiresToolsWithToolHistory', 'promptCacheKeyMode',
     ],
     'openai-responses': RESPONSES,
     'azure-openai-responses': RESPONSES,
     'openai-codex-responses': RESPONSES,
     'anthropic-messages': [
         'supportsEagerToolInputStreaming', 'supportsLongCacheRetention', 'supportsCacheControlOnTools', 'supportsTemperature',
-        'forceAdaptiveThinking', 'allowEmptySignature', 'supportsStrictTools',
+        'forceAdaptiveThinking', 'allowEmptySignature', 'supportsStrictTools', 'supportsMessageThreads',
     ],
-    'bedrock-converse-stream': ['supportsStrictMode'],
+    'bedrock-converse-stream': STRICT_MODE,
+    'google-generative-ai': STRICT_MODE,
+    'google-vertex': STRICT_MODE,
+    'mistral-conversations': STRICT_MODE,
 };
 /** pi-ai's thinking levels, in escalation order. */
 const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];

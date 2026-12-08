@@ -3,9 +3,11 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { HARNESS_NAMES, type Adoption, type HarnessId, type HarnessSettings } from '../shared/types.ts'
 import type { Harness, NativeCut, NativeRef, NativeSession, OpenOrigin, SessionPorts } from './harness/types.ts'
-import { emptyRecord, type SessionRecord, type SessionStore } from './store.ts'
+import { emptyRecord, type Checkpoint, type SessionRecord, type SessionStore } from './store.ts'
 
 const FORK_SCAN_LIMIT = 512
+/** Events read at a time while looking back; a fork is usually cut right after a turn's end. */
+const FORK_SCAN_STEP = 32
 
 /** A record written for another harness (the blank session switched presets) starts over. */
 function baseFor(record: SessionRecord | undefined, harness: HarnessId): SessionRecord {
@@ -127,15 +129,18 @@ export class SessionRuntime {
     })
   }
 
-  /** Record a cut both sides have committed: the native turn ended and dsh logged its final assistant event. */
-  async committed(sessionId: string, harness: HarnessId, seq: number, cut: NativeCut): Promise<void> {
+  /**
+   * Record a cut both sides have committed: the native turn ended and dsh logged its final assistant
+   * message, at `seq` and with the dsh id `message`.
+   */
+  async committed(sessionId: string, harness: HarnessId, seq: number, cut: NativeCut, message: string): Promise<void> {
     await this.deps.store.update(sessionId, (record) => {
       // The first committed turn ends a take-over: the session has its own conversation now.
       const { adopted: _, ...base } = baseFor(record, harness)
       return {
         ...base,
         ref: cut.ref,
-        checkpoints: [...base.checkpoints.filter((checkpoint) => checkpoint.seq !== seq), { seq, cut }],
+        checkpoints: [...base.checkpoints.filter((checkpoint) => checkpoint.seq !== seq), { seq, cut, message }],
       }
     })
   }
@@ -190,26 +195,48 @@ export class SessionRuntime {
     if (ref?.harness === harness) return { origin: { kind: 'resume', ref }, ...notice }
     if (adopted?.fork) return { origin: { kind: 'copy', ref: { harness, id: adopted.id } }, ...notice }
     const header = agent.session.header
-    const parentSession = header.parentSession ?? (record?.harness === harness ? record.forkedFrom : undefined)
-    if (!header.isSeeded || !parentSession) return { origin: { kind: 'new' } }
+    if (!header.isSeeded) return { origin: { kind: 'new' } }
     const fresh = {
       origin: { kind: 'new' } as const,
       notice: `这是新的 ${HARNESS_NAMES[harness]} 上下文，没有继承父会话的上下文。\nThis is a new ${HARNESS_NAMES[harness]} context; the parent context was not inherited.`,
     }
-    const boundary = agent.session.inheritedEventCount
-    const parent = await this.deps.store.read(parentSession)
-    const checkpoint = parent?.checkpoints
-      .filter((candidate) => candidate.seq < boundary && candidate.cut.ref.harness === harness)
-      .reduce<(typeof parent.checkpoints)[number] | undefined>(
-        (latest, candidate) => (!latest || candidate.seq > latest.seq ? candidate : latest),
-        undefined,
-      )
-    if (!checkpoint || boundary - checkpoint.seq > FORK_SCAN_LIMIT) return fresh
-    // The child inherits the parent's log prefix: the checkpoint must be the same final answer there,
-    // and nothing the native side would have seen may follow it inside the inherited prefix.
-    const events = await this.deps.readEvents(agent.id, checkpoint.seq, boundary, signal)
-    if (events.length !== boundary - checkpoint.seq || events[0]?.type !== 'assistant/message') return fresh
-    if (events.slice(1).some((event) => CONVERSATIONAL.has(event.type))) return fresh
+    // The fork inherits its parent's log prefix. The native side can continue from a turn's final answer
+    // only, and only when nothing it would have seen follows that answer inside the prefix.
+    const answer = await this.lastInherited(agent.id, agent.session.inheritedEventCount, signal)
+    if (answer?.type !== 'assistant/message') return fresh
+    // The answer keeps its id in the fork, so its checkpoint is found whichever session ran the turn.
+    const checkpoint =
+      (await this.deps.store.checkpointOf(answer.data.message.id)) ?? (await this.parentCheckpoint(header.parentSession, harness, record, answer.seq))
+    if (checkpoint?.cut.ref.harness !== harness) return fresh
     return { origin: { kind: 'fork', cut: checkpoint.cut } }
+  }
+
+  /** The last event of the conversation inside the first `boundary` events of a log, looking back `FORK_SCAN_LIMIT` events at most. */
+  private async lastInherited(sessionId: string, boundary: number, signal: AbortSignal): Promise<SessionEvent | undefined> {
+    const floor = Math.max(0, boundary - FORK_SCAN_LIMIT)
+    for (let to = boundary; to > floor; ) {
+      const from = Math.max(floor, to - FORK_SCAN_STEP)
+      const events = await this.deps.readEvents(sessionId, from, to, signal)
+      if (events.length !== to - from) return undefined
+      const found = events.findLast((event) => CONVERSATIONAL.has(event.type))
+      if (found) return found
+      to = from
+    }
+    return undefined
+  }
+
+  /**
+   * A checkpoint written before checkpoints kept their message id, found in the parent's record by seq.
+   * dsh names the parent in the header of a side conversation, or to the factory (`forked`).
+   */
+  private async parentCheckpoint(
+    named: string | undefined,
+    harness: HarnessId,
+    record: SessionRecord | undefined,
+    seq: number,
+  ): Promise<Checkpoint | undefined> {
+    const parentSession = named ?? (record?.harness === harness ? record.forkedFrom : undefined)
+    if (!parentSession) return undefined
+    return (await this.deps.store.read(parentSession))?.checkpoints.find((candidate) => candidate.seq === seq)
   }
 }

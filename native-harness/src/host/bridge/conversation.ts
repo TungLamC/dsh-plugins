@@ -39,7 +39,7 @@ export class Conversation {
   notice?: string
   /** Final cut of the latest completed native turn, waiting for dsh to commit it. */
   pendingCut?: NativeCut
-  finalSeq?: { seq: number; turn: number }
+  finalSeq?: { seq: number; turn: number; message: string }
   closed = false
   failure?: Error
   private queue: NativeEvent[] = []

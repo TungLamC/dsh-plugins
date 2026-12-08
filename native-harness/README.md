@@ -235,7 +235,7 @@ pnpm build         # 类型检查并重新生成 lib/（仓库根目录的 scrip
 pnpm test          # 库级测试：Fake harness + 安装版 dsh agent-loop / token-meter / tool-todo / native 工具注册表；Antigravity Adapter 对接用 ACP SDK 搭的假 agent
 ```
 
-本插件在 dsh 0.2.3-alpha.3 上构建和测试，dsh 的开发依赖来自 `pnpm-workspace.yaml` 的 `dsh-0.2.3` catalog。改完源码先构建，再把 `lib/` 和源码一起提交。
+本插件在 dsh 0.2.3-alpha.4 上构建和测试，也只支持从这个版本起的 dsh；dsh 的开发依赖来自 `pnpm-workspace.yaml` 的 catalog。改完源码先构建，再把 `lib/` 和源码一起提交。
 
 ## 已知限制
 

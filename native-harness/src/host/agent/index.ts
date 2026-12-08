@@ -76,8 +76,8 @@ export interface NativeAgentDeps {
   /** Keep a permission mode the harness switched to by itself as the session's pick. */
   saveMode(agent: Agent, mode: string): Promise<void>
   saveEndpoint(agent: Agent, endpoint: string): Promise<void>
-  /** Both sides committed a native turn: its cut, and the seq of dsh's final assistant event. */
-  committed(agent: Agent, seq: SessionSeq, cut: NativeCut): Promise<void>
+  /** Both sides committed a native turn: its cut, and the seq and dsh id of dsh's final assistant message. */
+  committed(agent: Agent, seq: SessionSeq, cut: NativeCut, message: string): Promise<void>
   /** Close the native process after this long without a turn or background work. */
   readonly idleMs: number
   log(message: string): void
@@ -539,7 +539,7 @@ export class NativeAgent implements Agent {
   }
 
   /** Close a turn once; later closers of the same turn do nothing. */
-  private async closeTurn(turn: OpenTurn, reason: TurnEndReason): Promise<{ finalSeq?: SessionSeq }> {
+  private async closeTurn(turn: OpenTurn, reason: TurnEndReason): Promise<{ final?: { seq: SessionSeq; message: string } }> {
     if (turn.writer.closed) return {}
     try {
       return await turn.writer.close(reason)
@@ -775,9 +775,9 @@ export class NativeAgent implements Agent {
       }
     }
     if (reason.kind === 'error') this.dispatch.emit('agent/error', { turn: turn.writer.turn, step: turn.writer.step, error: new Error(reason.error.message) })
-    const { finalSeq } = await this.closeTurn(turn, reason)
-    if (reason.kind === 'completed' && event.cut && finalSeq !== undefined) {
-      void this.deps.committed(this, finalSeq, event.cut).catch((error: unknown) => this.deps.log(errorChain(error)))
+    const { final } = await this.closeTurn(turn, reason)
+    if (reason.kind === 'completed' && event.cut && final) {
+      void this.deps.committed(this, final.seq, event.cut, final.message).catch((error: unknown) => this.deps.log(errorChain(error)))
     }
   }
 

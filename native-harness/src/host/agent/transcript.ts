@@ -182,7 +182,8 @@ export class TurnWriter {
   private steps = 0
   private current?: StepState
   private notices: string[] = []
-  private finalSeq?: SessionSeq
+  /** The turn's last assistant message: its seq and its dsh id. */
+  private final?: { seq: SessionSeq; message: string }
   private ended = false
   private readonly deps: TranscriptDeps
   private readonly attemptId: () => LlmAttemptId
@@ -299,8 +300,8 @@ export class TurnWriter {
     step.retries.scheduled(retry)
   }
 
-  /** Settle what is still open and write `turn/end`. Returns the seq of the turn's last assistant message. */
-  async close(reason: TurnEndReason): Promise<{ finalSeq?: SessionSeq }> {
+  /** Settle what is still open and write `turn/end`. Returns the turn's last assistant message, by seq and dsh id. */
+  async close(reason: TurnEndReason): Promise<{ final?: { seq: SessionSeq; message: string } }> {
     if (this.ended) return {}
     const settle: Settle = reason.kind === 'aborted' ? 'interrupted' : 'unknown'
     const step = this.current
@@ -324,7 +325,7 @@ export class TurnWriter {
     this.endStep(settle)
     this.ended = true
     this.deps.session.append('turn/end', { turn: this.turn, reason })
-    return this.finalSeq === undefined ? {} : { finalSeq: this.finalSeq }
+    return this.final === undefined ? {} : { final: this.final }
   }
 
   private openStep(): StepState {
@@ -393,13 +394,14 @@ export class TurnWriter {
       return
     }
     const usage = call.usage
-    this.finalSeq = call.settle('assistant/message', () =>
+    const message = createAssistantMessage({ content, source: { provider: this.deps.provider, model: this.deps.model() } })
+    const seq = call.settle('assistant/message', () =>
       this.deps.session.append(
         'assistant/message',
         {
           turn: this.turn,
           step: step.step,
-          message: createAssistantMessage({ content, source: { provider: this.deps.provider, model: this.deps.model() } }),
+          message,
           stream: call.stream,
           ...(usage ? { usage } : {}),
           ...(interrupted ? { interrupted: true as const } : {}),
@@ -407,6 +409,7 @@ export class TurnWriter {
         { surfaceOp: 'append' },
       ).seq,
     )
+    this.final = { seq, message: message.id }
     // Only tool calls the committed message holds may get results.
     const held = new Set(content.flatMap((block) => (block.type === 'tool-call' ? [block.id] : [])))
     step.tools = step.tools.filter((slot) => held.has(slot.callId))

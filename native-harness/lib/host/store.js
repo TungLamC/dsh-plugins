@@ -19,7 +19,7 @@ const recordSchema = z.object({
     cwd: z.string().min(1).optional(),
     forkedFrom: z.string().min(1).optional(),
     checkpoints: z
-        .array(z.object({ seq: z.number().int().nonnegative(), cut: z.object({ ref, at: z.string().min(1) }) }))
+        .array(z.object({ seq: z.number().int().nonnegative(), cut: z.object({ ref, at: z.string().min(1) }), message: z.string().min(1).optional() }))
         .max(CHECKPOINT_LIMIT),
     forwarded: z.array(z.string()).max(FORWARDED_LIMIT),
 });
@@ -70,6 +70,15 @@ export function openSessionStore(domains) {
     return {
         read,
         update: updates.update,
+        async checkpointOf(message) {
+            // The table is held in memory and a session keeps at most CHECKPOINT_LIMIT checkpoints.
+            for (const [, record] of (await table()).entries()) {
+                const found = record.checkpoints.find((checkpoint) => checkpoint.message === message);
+                if (found)
+                    return found;
+            }
+            return undefined;
+        },
         async close() {
             await updates.settle();
             await (await opening.catch(() => undefined))?.close();
@@ -83,7 +92,20 @@ export function memoryStore() {
     const updates = serialized(read, async (id, record) => {
         records.set(id, structuredClone(record));
     });
-    return { records, read, update: updates.update, close: updates.settle };
+    return {
+        records,
+        read,
+        update: updates.update,
+        async checkpointOf(message) {
+            for (const record of records.values()) {
+                const found = record.checkpoints.find((checkpoint) => checkpoint.message === message);
+                if (found)
+                    return structuredClone(found);
+            }
+            return undefined;
+        },
+        close: updates.settle,
+    };
 }
 export function emptyRecord(harness) {
     return { harness, settings: {}, checkpoints: [], forwarded: [] };

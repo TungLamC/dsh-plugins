@@ -138,7 +138,11 @@ test('a fork cut inside an unfinished turn does not reuse an earlier checkpoint'
   const fake = new FakeHarness('codex', { models: [], modes: [], commands: [] })
   const ref = { harness: 'codex' as const, id: 'thread-parent' }
   await store.update('session-parent', () => ({ ...emptyRecord('codex'), checkpoints: [{ seq: 10, cut: { ref, at: 'turn-1' } }] }))
-  const log = (types: string[]) => types.map((type, index) => ({ seq: 10 + index, type }) as unknown as SessionEvent)
+  // 10 events outside the conversation, then `types` from seq 10 on.
+  const log = (types: string[]) =>
+    [...Array.from({ length: 10 }, () => 'step/end'), ...types].map(
+      (type, seq) => ({ seq, type, ...(type === 'assistant/message' ? { data: { message: { id: 'message-1' } } } : {}) }) as unknown as SessionEvent,
+    )
   const runtime = (events: SessionEvent[]) =>
     new SessionRuntime({
       harness: () => fake,

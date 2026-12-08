@@ -37,7 +37,8 @@ export interface BridgeDeps {
   /** Remember the endpoint a native process started on. */
   saveEndpoint(sessionId: string, harness: HarnessId, endpoint: string): Promise<void>
   markForwarded(sessionId: string, harness: HarnessId, ids: readonly string[]): Promise<void>
-  committed(sessionId: string, harness: HarnessId, seq: number, cut: NativeCut): Promise<void>
+  /** Both sides committed a native turn: its cut, and the seq and dsh id of dsh's final assistant message. */
+  committed(sessionId: string, harness: HarnessId, seq: number, cut: NativeCut, message: string): Promise<void>
   command(agent: Agent, harness: HarnessId, token: string, signal: AbortSignal): Promise<NativeCommand | undefined>
   image(block: ImageBlock): NativeImage
   file(block: FileBlock): string
@@ -266,16 +267,16 @@ export function createTurnBridge(deps: BridgeDeps): TurnBridge {
       const conv = entry?.conversation
       if (!entry || !conv?.pendingCut) return
       if (event.type === 'assistant/message' && !conv.finalSeq) {
-        conv.finalSeq = { seq: event.seq, turn: event.data.turn }
+        conv.finalSeq = { seq: event.seq, turn: event.data.turn, message: event.data.message.id }
         return
       }
       if (event.type === 'turn/end' && conv.finalSeq && event.data.turn === conv.finalSeq.turn) {
         const cut = conv.pendingCut
-        const seq = conv.finalSeq.seq
+        const { seq, message } = conv.finalSeq
         conv.pendingCut = undefined
         conv.finalSeq = undefined
         if (event.data.reason.kind === 'completed')
-          void deps.committed(sessionId, entry.harness, seq, cut).catch((error) => deps.log(String(error)))
+          void deps.committed(sessionId, entry.harness, seq, cut, message).catch((error) => deps.log(String(error)))
       }
     },
 

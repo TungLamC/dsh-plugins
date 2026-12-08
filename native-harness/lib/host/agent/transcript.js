@@ -116,7 +116,8 @@ export class TurnWriter {
     steps = 0;
     current;
     notices = [];
-    finalSeq;
+    /** The turn's last assistant message: its seq and its dsh id. */
+    final;
     ended = false;
     deps;
     attemptId;
@@ -234,7 +235,7 @@ export class TurnWriter {
         this.header();
         step.retries.scheduled(retry);
     }
-    /** Settle what is still open and write `turn/end`. Returns the seq of the turn's last assistant message. */
+    /** Settle what is still open and write `turn/end`. Returns the turn's last assistant message, by seq and dsh id. */
     async close(reason) {
         if (this.ended)
             return {};
@@ -263,7 +264,7 @@ export class TurnWriter {
         this.endStep(settle);
         this.ended = true;
         this.deps.session.append('turn/end', { turn: this.turn, reason });
-        return this.finalSeq === undefined ? {} : { finalSeq: this.finalSeq };
+        return this.final === undefined ? {} : { final: this.final };
     }
     openStep() {
         const step = ++this.steps;
@@ -328,14 +329,16 @@ export class TurnWriter {
             return;
         }
         const usage = call.usage;
-        this.finalSeq = call.settle('assistant/message', () => this.deps.session.append('assistant/message', {
+        const message = createAssistantMessage({ content, source: { provider: this.deps.provider, model: this.deps.model() } });
+        const seq = call.settle('assistant/message', () => this.deps.session.append('assistant/message', {
             turn: this.turn,
             step: step.step,
-            message: createAssistantMessage({ content, source: { provider: this.deps.provider, model: this.deps.model() } }),
+            message,
             stream: call.stream,
             ...(usage ? { usage } : {}),
             ...(interrupted ? { interrupted: true } : {}),
         }, { surfaceOp: 'append' }).seq);
+        this.final = { seq, message: message.id };
         // Only tool calls the committed message holds may get results.
         const held = new Set(content.flatMap((block) => (block.type === 'tool-call' ? [block.id] : [])));
         step.tools = step.tools.filter((slot) => held.has(slot.callId));

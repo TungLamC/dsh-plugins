@@ -6,9 +6,11 @@
 import { randomUUID } from 'node:crypto'
 import { Context } from '@deepseek-ai/cordis'
 import Llm, { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
-import Session, { KNOWN_SESSION_EVENT_TYPES, SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { KNOWN_SESSION_EVENT_TYPES, SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionData from '@deepseek-ai/dsh-session-data-persisted'
 import { assertReleasedV4Relationships } from '@deepseek-ai/dsh-session-format-v3-to-v4'
 import Projection from '@deepseek-ai/dsh-session-projection'
+import Sessions from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
 import Agents, { type AssistantStreamFrame, type ModelSelection } from '@deepseek-ai/dsh-agent'
@@ -43,22 +45,13 @@ export interface AgentWorld {
 
 export const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms))
 
-export async function agentWorld(
-  script?: FakeScript,
-  overrides: Partial<NativeAgentDeps> = {},
-  options: { harness?: Harness; cwd?: string; model?: string } = {},
-): Promise<AgentWorld> {
-  const ctx = new Context()
-  for (const plugin of [Llm, Session, Projection, SystemPrompt, Tools, Agents, TokenMeter]) await ctx.plugin(plugin)
-  await ctx.plugin(NativeRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
-  await ctx.plugin(TodoTool, { allowParallelInProgress: true })
-  const fake = new FakeHarness('codex', { models: [], modes: [], commands: [] }, script)
-  const harness = options.harness ?? fake
-  const store = memoryStore()
-  const committed: AgentWorld['committed'] = []
-  const selected: ModelSelection[] = []
-  const runtime = new SessionRuntime({
+/** A SessionRuntime over one harness whose interactions all say yes; it reads no session log unless `readEvents` does. */
+export function testRuntime(
+  harness: Harness,
+  store: ReturnType<typeof memoryStore>,
+  readEvents: ConstructorParameters<typeof SessionRuntime>[0]['readEvents'] = async () => [],
+): SessionRuntime {
+  return new SessionRuntime({
     harness: () => harness,
     store,
     settings: (_harness, _cwd, stored) => stored,
@@ -71,10 +64,18 @@ export async function agentWorld(
       signal: new AbortController().signal,
       log: () => {},
     }),
-    readEvents: async () => [],
+    readEvents,
     cwd: async (agent) => agent.session.header.cwd ?? process.cwd(),
   })
-  const deps: NativeAgentDeps = {
+}
+
+/** What a NativeAgent is given here: `runtime` over `harness`; commits and model picks are noted in `seen`. */
+export function testDeps(
+  harness: Harness,
+  runtime: SessionRuntime,
+  seen: { committed: AgentWorld['committed']; selected: ModelSelection[] },
+): NativeAgentDeps {
+  return {
     harness: harness.id,
     open: (agent, signal) => runtime.session(agent, harness.id, signal),
     close: (agent) => runtime.close(agent.id),
@@ -86,7 +87,7 @@ export async function agentWorld(
     },
     file: (block) => `[file ${block.attachment.name}]`,
     selectModel: (agent, selection) => {
-      selected.push(selection)
+      seen.selected.push(selection)
       void runtime.live(agent.id).then(async (native) => {
         await native?.apply({ model: selection.model })
         agent.modelChanged(selection.model, selection.reasoningEffort)
@@ -96,14 +97,33 @@ export async function agentWorld(
     saveRef: (agent, ref) => runtime.saveRef(agent.id, harness.id, ref),
     saveMode: (agent, mode) => runtime.saveMode(agent.id, harness.id, mode),
     saveEndpoint: (agent, endpoint) => runtime.saveEndpoint(agent.id, harness.id, endpoint),
-    committed: async (agent, seq, cut) => {
-      committed.push({ seq, at: cut.at })
-      await runtime.committed(agent.id, harness.id, seq, cut)
+    committed: async (agent, seq, cut, message) => {
+      seen.committed.push({ seq, at: cut.at })
+      await runtime.committed(agent.id, harness.id, seq, cut, message)
     },
     idleMs: 60_000,
     log: () => {},
-    ...overrides,
   }
+}
+
+export async function agentWorld(
+  script?: FakeScript,
+  overrides: Partial<NativeAgentDeps> = {},
+  options: { harness?: Harness; cwd?: string; model?: string } = {},
+): Promise<AgentWorld> {
+  const ctx = new Context()
+  // No persistence backend is mounted, so the session data stays in memory.
+  for (const plugin of [Llm, Sessions, SessionData, Projection, SystemPrompt, Tools, Agents, TokenMeter]) await ctx.plugin(plugin)
+  await ctx.plugin(NativeRegistry)
+  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(TodoTool, { allowParallelInProgress: true })
+  const fake = new FakeHarness('codex', { models: [], modes: [], commands: [] }, script)
+  const harness = options.harness ?? fake
+  const store = memoryStore()
+  const committed: AgentWorld['committed'] = []
+  const selected: ModelSelection[] = []
+  const runtime = testRuntime(harness, store)
+  const deps: NativeAgentDeps = { ...testDeps(harness, runtime, { committed, selected }), ...overrides }
   const events: SessionEvent[] = []
   const frames: AssistantStreamFrame[] = []
   const statuses: string[] = []
@@ -113,9 +133,12 @@ export async function agentWorld(
   ctx.on('agent/status', ({ status }) => void statuses.push(status))
   ctx.on('agent/error', ({ error }) => void errors.push(error))
 
-  const session = ctx.sessions.prepare(SessionId(`session-${randomUUID()}`), {
-    meta: { cwd: options.cwd ?? process.cwd(), agentPreset: 'codex-native' },
+  const data = await ctx.sessionData.create(SessionId(`session-${randomUUID()}`), {
+    cwd: options.cwd ?? process.cwd(),
+    agentPreset: 'codex-native',
   })
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  await data.flush()
   const leaveSessions = ctx.sessions.enter(session)
   ctx.sessions.announce(session)
   const lifetime = new AbortController()
@@ -167,6 +190,7 @@ export async function agentWorld(
       await agent.scope.dispose()
       leaveAgents()
       leaveSessions()
+      await data.close()
       await runtime.closeAll()
     },
   }

@@ -1,5 +1,5 @@
 /**
- * The priority bridge on real pi-ai, at both ends of what dsh-llm-pi-ai accepts:
+ * The priority bridge on the real pi-ai dsh ships, the only release dsh-llm-pi-ai accepts:
  * the replaced `Models.streamSimple` reaches pi-ai's own Codex protocol, whose
  * request body then carries `service_tier`. Only the network is fake.
  */
@@ -10,12 +10,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { markAgentLoopRequest, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import * as latestModels from '@earendil-works/pi-ai/models'
 import { openaiCodexProvider as latestCodex } from '@earendil-works/pi-ai/providers/openai-codex'
-import * as oldestModels from 'pi-ai-1.1.0/models'
-import { openaiCodexProvider as oldestCodex } from 'pi-ai-1.1.0/providers/openai-codex'
 import { installPriorityBridge, TESTED_PI_AI, type BridgeFault } from '../../src/host/codex-fast/bridge.ts'
 import { codexEndpoint, codexGrant } from './codex-wire.ts'
 
-/** What a test uses of one pi-ai release; both releases' types are narrowed to it. */
+/** What a test uses of one pi-ai release; its types are narrowed to it. */
 interface Release {
   entry: string
   createModels(options: { credentials: object }): {
@@ -27,8 +25,7 @@ interface Release {
 }
 
 const RELEASES: Record<string, Release> = {
-  '1.1.0': { entry: import.meta.resolve('pi-ai-1.1.0/models'), createModels: oldestModels.createModels as never, codex: oldestCodex },
-  '1.4.0': { entry: import.meta.resolve('@earendil-works/pi-ai/models'), createModels: latestModels.createModels as never, codex: latestCodex },
+  '1.8.0': { entry: import.meta.resolve('@earendil-works/pi-ai/models'), createModels: latestModels.createModels as never, codex: latestCodex },
 }
 
 const cleanup: (() => unknown)[] = []

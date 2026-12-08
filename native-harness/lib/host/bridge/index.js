@@ -241,16 +241,16 @@ export function createTurnBridge(deps) {
             if (!entry || !conv?.pendingCut)
                 return;
             if (event.type === 'assistant/message' && !conv.finalSeq) {
-                conv.finalSeq = { seq: event.seq, turn: event.data.turn };
+                conv.finalSeq = { seq: event.seq, turn: event.data.turn, message: event.data.message.id };
                 return;
             }
             if (event.type === 'turn/end' && conv.finalSeq && event.data.turn === conv.finalSeq.turn) {
                 const cut = conv.pendingCut;
-                const seq = conv.finalSeq.seq;
+                const { seq, message } = conv.finalSeq;
                 conv.pendingCut = undefined;
                 conv.finalSeq = undefined;
                 if (event.data.reason.kind === 'completed')
-                    void deps.committed(sessionId, entry.harness, seq, cut).catch((error) => deps.log(String(error)));
+                    void deps.committed(sessionId, entry.harness, seq, cut, message).catch((error) => deps.log(String(error)));
             }
         },
         async forget(sessionId) {

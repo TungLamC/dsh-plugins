@@ -3,19 +3,21 @@
  * check llm-pi-ai runs before dsh writes its settings, and the compatibility
  * switches it carries over are exactly the ones llm-pi-ai lets a profile set.
  * The installed catalog is the real pi-ai the workspace pins; the newest is the
- * pi.dev fixtures.
+ * pi.dev fixtures. The fixtures are a snapshot the pinned pi-ai may have caught up
+ * with, so a scenario that needs the newest catalog to add models runs against the
+ * installed catalog as an older pi-ai shipped it (`olderCatalog`).
  */
 
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context, resolveConfig } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import * as llmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import type { PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { builtinProviders, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { OFFERED_COMPAT } from '../../src/host/models/entry.ts'
 import { installedCatalog } from '../../src/host/models/local.ts'
 import { piDevCatalog } from '../../src/host/models/pi-dev.ts'
-import { createCatalogSync, WriteFailure, type RouteSettings } from '../../src/host/models/sync.ts'
+import { createCatalogSync, WriteFailure, type InstalledCatalog, type RouteSettings } from '../../src/host/models/sync.ts'
 
 const cleanup: (() => unknown)[] = []
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close() })
@@ -33,9 +35,7 @@ async function piAiCheck(): Promise<(providers: Providers) => void> {
   })
   const fiber = await ctx.plugin(llmPiAi, { providers: {} })
   return (providers) => {
-    const next = { providers: structuredClone(providers) }
-    const resolved = fiber.ctx.waterfall(fiber, 'internal/config', next, () => next)
-    resolveConfig(fiber.runtime!, resolved)
+    fiber.resolveConfig({ providers: structuredClone(providers) })
   }
 }
 
@@ -65,10 +65,31 @@ function checkedSettings(check: (providers: Providers) => void, providers: Provi
   }
 }
 
+const fixture = (route: string): string => readFileSync(new URL(`../fixtures/pi-dev/${route}.json`, import.meta.url), 'utf8')
+
 const piDev = piDevCatalog((async (input: string | URL | Request) => {
-  const route = String(input).split('/').at(-1)!
-  return new Response(readFileSync(new URL(`../fixtures/pi-dev/${route}.json`, import.meta.url), 'utf8'), { headers: { 'content-type': 'application/json' } })
+  return new Response(fixture(String(input).split('/').at(-1)!), { headers: { 'content-type': 'application/json' } })
 }) as typeof fetch)
+
+/**
+ * The installed catalog as a pi-ai older than the fixtures shipped one route: without
+ * `missing`, the models the scenario has the newest catalog add, and without any model
+ * the fixture does not have, which the newest catalog would otherwise withdraw.
+ */
+function olderCatalog(route: string, missing: readonly string[]): InstalledCatalog {
+  const real = installedCatalog()
+  const snapshot = new Set(Object.keys(JSON.parse(fixture(route)) as object))
+  return {
+    route(provider) {
+      const found = real.route(provider)
+      if (found === undefined || provider !== route) return found
+      return { ...found, models: new Map([...found.models].filter(([id]) => snapshot.has(id) && !missing.includes(id))) }
+    },
+  }
+}
+
+const CODEX_NEW = ['gpt-6.1-terra']
+const KIMI_NEW = ['k3.1-pro', 'k3.1-pro-highspeed']
 
 const signal = new AbortController().signal
 
@@ -102,7 +123,7 @@ describe('model refresh with llm-pi-ai', () => {
 
   it('adds a model only the newest catalog has to a route llm-pi-ai then serves', async () => {
     const settings = checkedSettings(await piAiCheck(), { 'openai-codex': {} })
-    const sync = createCatalogSync({ remote: piDev, installed: installedCatalog(), settings })
+    const sync = createCatalogSync({ remote: piDev, installed: olderCatalog('openai-codex', CODEX_NEW), settings })
     const preview = await sync.preview('openai-codex', signal)
     expect(preview.added).toEqual([{ id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', inherited: false }])
     expect(preview.removed).toEqual([])
@@ -119,7 +140,7 @@ describe('model refresh with llm-pi-ai', () => {
 
   it('adds models with their offered switches and leaves out those llm-pi-ai withholds', async () => {
     const settings = checkedSettings(await piAiCheck())
-    const sync = createCatalogSync({ remote: piDev, installed: installedCatalog(), settings })
+    const sync = createCatalogSync({ remote: piDev, installed: olderCatalog('kimi-coding', KIMI_NEW), settings })
     const preview = await sync.preview('kimi-coding', signal)
     expect(preview.added.map(model => model.id)).toEqual(['k3.1-pro', 'k3.1-pro-highspeed'])
     await expect(sync.apply(preview.id, { add: ['k3.1-pro', 'k3.1-pro-highspeed'], keep: [] })).resolves.toEqual({ status: 'applied' })
@@ -130,7 +151,7 @@ describe('model refresh with llm-pi-ai', () => {
 
   it('folds a route\'s overrides into the list it writes', async () => {
     const settings = checkedSettings(await piAiCheck(), { 'kimi-coding': { modelOverrides: { k3: { name: 'My K3' } } } })
-    const sync = createCatalogSync({ remote: piDev, installed: installedCatalog(), settings })
+    const sync = createCatalogSync({ remote: piDev, installed: olderCatalog('kimi-coding', KIMI_NEW), settings })
     const preview = await sync.preview('kimi-coding', signal)
     await expect(sync.apply(preview.id, { add: ['k3.1-pro'], keep: [] })).resolves.toEqual({ status: 'applied' })
     expect(settings.providers['kimi-coding']).not.toHaveProperty('modelOverrides')
@@ -149,7 +170,7 @@ describe('model refresh with llm-pi-ai', () => {
     // An override another layer keeps cannot be removed: the list then stands beside it.
     const kept = settings.write.bind(settings)
     settings.write = async (provider, { modelOverrides: _kept, ...fields }, revision) => kept(provider, fields, revision)
-    const sync = createCatalogSync({ remote: piDev, installed: installedCatalog(), settings })
+    const sync = createCatalogSync({ remote: piDev, installed: olderCatalog('kimi-coding', KIMI_NEW), settings })
     const preview = await sync.preview('kimi-coding', signal)
     const outcome = await sync.apply(preview.id, { add: ['k3.1-pro'], keep: [] })
     expect(outcome).toMatchObject({ status: 'rejected', detail: expect.stringContaining('modelOverrides') })

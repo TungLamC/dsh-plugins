@@ -99,7 +99,7 @@ describe('codex-fast in dsh\'s model calls', () => {
 
   it('leaves a request alone that the agent loop did not build', async () => {
     const { ctx, bodies } = await dsh(true)
-    await send(ctx, request({ purpose: 'compaction' }))
+    await send(ctx, request({ purpose: 'compaction' as never }))
     expect(bodies[0]).not.toHaveProperty('service_tier')
   })
 

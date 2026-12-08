@@ -670,9 +670,9 @@ export class NativeAgent {
         }
         if (reason.kind === 'error')
             this.dispatch.emit('agent/error', { turn: turn.writer.turn, step: turn.writer.step, error: new Error(reason.error.message) });
-        const { finalSeq } = await this.closeTurn(turn, reason);
-        if (reason.kind === 'completed' && event.cut && finalSeq !== undefined) {
-            void this.deps.committed(this, finalSeq, event.cut).catch((error) => this.deps.log(errorChain(error)));
+        const { final } = await this.closeTurn(turn, reason);
+        if (reason.kind === 'completed' && event.cut && final) {
+            void this.deps.committed(this, final.seq, event.cut, final.message).catch((error) => this.deps.log(errorChain(error)));
         }
     }
     /** Close the native process after a quiet period with no turn and no background work. */

@@ -1,8 +1,10 @@
 /** In-memory dsh composition (installed dsh packages) around a TurnBridge, its Route and a Fake harness. */
 import { Context } from '@deepseek-ai/cordis'
 import Llm, { createUserMessage, LlmAdapter, ReasoningEffortId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import Session, { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionData from '@deepseek-ai/dsh-session-data-persisted'
 import Projection from '@deepseek-ai/dsh-session-projection'
+import Sessions from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
 import Agents, { installModelSelection, type Agent } from '@deepseek-ai/dsh-agent'
@@ -71,7 +73,8 @@ export async function world(
   options: { harness?: Harness; cwd?: string; preset?: string } = {},
 ): Promise<World> {
   const ctx = new Context()
-  for (const plugin of [Llm, Session, Projection, SystemPrompt, Tools, Agents, TokenMeter]) await ctx.plugin(plugin)
+  // No persistence backend is mounted, so the session data stays in memory.
+  for (const plugin of [Llm, Sessions, SessionData, Projection, SystemPrompt, Tools, Agents, TokenMeter]) await ctx.plugin(plugin)
   await ctx.plugin(NativeExecutor)
   await ctx.plugin(AgentLoop, { agents: [] })
   await ctx.plugin(TodoTool, { allowParallelInProgress: true })
@@ -110,9 +113,9 @@ export async function world(
     saveMode: (id, harness, mode) => runtime.saveMode(id, harness, mode),
     saveEndpoint: (id, harness, endpoint) => runtime.saveEndpoint(id, harness, endpoint),
     markForwarded: (id, harness, ids) => runtime.markForwarded(id, harness, ids),
-    committed: async (id, harness, seq, cut) => {
+    committed: async (id, harness, seq, cut, message) => {
       committed.push({ seq, at: cut.at })
-      await runtime.committed(id, harness, seq, cut)
+      await runtime.committed(id, harness, seq, cut, message)
     },
     command: async () => undefined,
     image: () => {

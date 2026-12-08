@@ -263,7 +263,7 @@ let NativeHarness = (() => {
                 saveMode,
                 saveEndpoint: (id, harness, endpoint) => this.runtime.saveEndpoint(id, harness, endpoint),
                 markForwarded: (id, harness, ids) => this.runtime.markForwarded(id, harness, ids),
-                committed: (id, harness, seq, cut) => this.runtime.committed(id, harness, seq, cut),
+                committed: (id, harness, seq, cut, message) => this.runtime.committed(id, harness, seq, cut, message),
                 command: (agent, harness, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
                 image,
                 file,
@@ -299,7 +299,7 @@ let NativeHarness = (() => {
                 saveRef: (agent, ref) => this.runtime.saveRef(agent.id, harness, ref),
                 saveMode: (agent, mode) => saveMode(agent.id, harness, mode),
                 saveEndpoint: (agent, endpoint) => this.runtime.saveEndpoint(agent.id, harness, endpoint),
-                committed: (agent, seq, cut) => this.runtime.committed(agent.id, harness, seq, cut),
+                committed: (agent, seq, cut, message) => this.runtime.committed(agent.id, harness, seq, cut, message),
                 idleMs: config.idleMinutes * 60_000,
                 log,
             });

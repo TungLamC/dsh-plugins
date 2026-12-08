@@ -12,7 +12,8 @@ import type { PiAiModelProfile, PiAiReasoningEfforts } from '@deepseek-ai/dsh-ll
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type { CatalogModel } from './sync.ts'
 
-const RESPONSES = ['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode', 'supportsLongCacheRetention'] as const
+const RESPONSES = ['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode', 'supportsLongCacheRetention', 'promptCacheKeyMode'] as const
+const STRICT_MODE = ['supportsStrictMode'] as const
 
 /**
  * The compatibility switches llm-pi-ai lets a profile set, by protocol; a protocol
@@ -25,16 +26,19 @@ export const OFFERED_COMPAT: Readonly<Partial<Record<string, readonly string[]>>
     'maxTokensField', 'requiresToolResultName', 'requiresAssistantAfterToolResult', 'requiresThinkingAsText',
     'requiresReasoningContentOnAssistantMessages', 'thinkingFormat', 'chatTemplateKwargs', 'chatTemplateArgs',
     'supportsThinkingTokenBudget', 'thinkingTokenBudgetField', 'vllmPriority', 'supportsStrictMode', 'cacheControlFormat',
-    'supportsLongCacheRetention',
+    'supportsLongCacheRetention', 'requiresNonNullAssistantContent', 'requiresToolsWithToolHistory', 'promptCacheKeyMode',
   ],
   'openai-responses': RESPONSES,
   'azure-openai-responses': RESPONSES,
   'openai-codex-responses': RESPONSES,
   'anthropic-messages': [
     'supportsEagerToolInputStreaming', 'supportsLongCacheRetention', 'supportsCacheControlOnTools', 'supportsTemperature',
-    'forceAdaptiveThinking', 'allowEmptySignature', 'supportsStrictTools',
+    'forceAdaptiveThinking', 'allowEmptySignature', 'supportsStrictTools', 'supportsMessageThreads',
   ],
-  'bedrock-converse-stream': ['supportsStrictMode'],
+  'bedrock-converse-stream': STRICT_MODE,
+  'google-generative-ai': STRICT_MODE,
+  'google-vertex': STRICT_MODE,
+  'mistral-conversations': STRICT_MODE,
 }
 
 /** pi-ai's thinking levels, in escalation order. */

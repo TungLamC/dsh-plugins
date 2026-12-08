@@ -26,8 +26,8 @@ const CODEX_API = 'openai-codex-responses';
  * stacks another. The suffix versions the shape of {@link Shared}.
  */
 const SHARED = Symbol.for('dsh-better-providers/codex-priority@1');
-/** The pi-ai releases the contract tests run the bridge against: the oldest dsh-llm-pi-ai accepts, and the one dsh ships. */
-export const TESTED_PI_AI = ['1.1.0', '1.4.0'];
+/** The pi-ai releases the contract tests run the bridge against: the one dsh ships, which is also the oldest dsh-llm-pi-ai accepts. */
+export const TESTED_PI_AI = ['1.8.0'];
 function release(version) {
     const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
     return match === null ? undefined : match.slice(1, 4).map(Number);

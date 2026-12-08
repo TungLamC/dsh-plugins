@@ -88,7 +88,7 @@ describe('installPriorityBridge', () => {
     const enabled = vi.fn(on)
     const call = adapter(() => models.streamSimple(CODEX, {}))
     await drain(bridge.stream(loop(), call, off))
-    await drain(bridge.stream({ provider: 'openai-codex', model: 'gpt-5.5', messages: [], sessionId: 's1' as GenerateOptions['sessionId'], purpose: 'compaction' }, call, enabled))
+    await drain(bridge.stream({ provider: 'openai-codex', model: 'gpt-5.5', messages: [], sessionId: 's1' as GenerateOptions['sessionId'], purpose: 'compaction' as never }, call, enabled))
     await drain(bridge.stream(loop({ sessionId: undefined }), call, enabled))
     await drain(bridge.stream(loop({ provider: 'my-codex' }), adapter(() => models.streamSimple({ ...CODEX, provider: 'my-codex' }, {})), enabled))
     expect(enabled).not.toHaveBeenCalled()
@@ -251,11 +251,11 @@ describe('installPriorityBridge', () => {
 })
 
 describe('untestedPiAi', () => {
-  it('admits the tested releases and those between them', () => {
-    expect(['1.1.0', '1.2.3', '1.4.0', '1.4.0-beta.1'].map(untestedPiAi)).toEqual([false, false, false, false])
+  it('admits the tested release', () => {
+    expect(['1.8.0', '1.8.0-beta.1'].map(untestedPiAi)).toEqual([false, false])
   })
 
   it('flags releases outside them and versions it cannot read', () => {
-    expect(['1.0.9', '1.4.1', '2.0.0', 'next'].map(untestedPiAi)).toEqual([true, true, true, true])
+    expect(['1.7.9', '1.8.1', '2.0.0', 'next'].map(untestedPiAi)).toEqual([true, true, true, true])
   })
 })

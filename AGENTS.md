@@ -6,10 +6,23 @@ DeepSeek Harness（dsh）插件集合，每个插件一个顶层目录。
 
 每个插件目录自成一体：有自己的 `package.json` 和 README，只 import 本目录内的文件和声明过的依赖，单独拿出去也能运行。dsh 提供的包（`@deepseek-ai/cordis` 等）写成 `peerDependencies`，由使用方的 profile 提供。
 
-## 依赖版本
+## 支持的 dsh 版本
 
-- 开发依赖从 `pnpm-workspace.yaml` 的 catalog 取版本。默认 `catalog:` 对应一个 dsh 版本；需要更新 dsh 的插件，dsh 相关的开发依赖改用命名 catalog（例如 `catalog:dsh-0.2.2`）。构建脚本按插件 dsh 开发依赖所在的 catalog 判断它针对哪个 dsh 版本，并据此检查 `engines.dsh`。
-- 每个插件有自己的 lockfile 和 `node_modules`（`sharedWorkspaceLockfile: false`），不同 dsh 版本的包不会互相解析到对方。仓库根目录只放构建和测试工具。
+`develop` 只支持 dsh 的 alpha 通道：npm 的 `alpha` 指向哪个版本（`npm view @deepseek-ai/dsh dist-tags`），插件就对着哪个版本构建和测试。
+
+- `pnpm-workspace.yaml` 的 catalog 钉这个版本，所有插件的开发依赖都从它取。
+- `engines.dsh` 只写下限 `>=<版本>`，dsh 包的 `peerDependencies` 写同一个范围。dsh 启动时拿自己的版本对 `engines.dsh`，低于下限就跳过这个插件，并在日志里写明。
+- 下限只在适配破坏性变更时抬，抬到适配所针对的版本。其余的版本更新只动 catalog。
+
+## dsh 发了新的 alpha 之后
+
+1. 把 catalog 里 dsh 包的版本换成新版本，第三方包换成这个 dsh 版本自己用的：
+   - cordis、cordis-plugin-loader、schemastery：`npm view @deepseek-ai/dsh@<版本> dependencies`
+   - zod：`npm view @deepseek-ai/dsh-typert-protocol@<版本> dependencies.zod`
+   - pi-ai：`npm view @deepseek-ai/dsh-llm-pi-ai@<版本> dependencies`
+2. `pnpm install`，再跑 `pnpm build` 和 `pnpm test`。
+3. 有不通过的，说明这个版本改了插件用到的东西。照官方升级指南把插件改成新写法，旧版本由下限挡住，不用同时兼容；改完把这个插件的下限抬到新版本。指南在 deepseek-ai/deepseek-harness 的 `docs/upgrade-guide/v<上一个版本>/`：目录按升级前的版本命名，要在 `dsh-v<新版本>` 这个 tag 上看。
+4. 两个命令都通过后，把 catalog、lockfile、源码和 `lib/` 放进同一个提交。
 
 ## 从 GitHub 安装带来的约束
 
@@ -28,7 +41,7 @@ pnpm 拿到的是仓库里的原样文件，所以每个插件要满足：
 ## 分支
 
 - `develop`：开发分支，所有改动都进这里。
-- `main`：默认分支，只放已发布版本。
+- `main`：默认分支，留给 dsh rc 通道的用户，停在现有提交：`develop` 的插件只支持 alpha，推过去 rc 用户的插件会被 dsh 跳过。它以后怎么更新还没定。
 
 两个分支都保持线性历史。
 
@@ -38,15 +51,7 @@ pnpm 拿到的是仓库里的原样文件，所以每个插件要满足：
 - 同步 `develop` 用 `git pull --rebase`。
 - 合并 PR 用 GitHub 的 Rebase and merge 或 Squash and merge，`develop` 保持线性。
 
-## 发布
-
-`main` 只通过快进跟上 `develop`：
-
-```bash
-git push origin develop:main
-```
-
-再打 tag 并推送。`develop` 到 `main` 走这条命令，不走 PR：GitHub 页面上的合并按钮都会生成新提交，让两个分支分叉。
+## 已推送的历史
 
 已推送的历史保持原样，修正用新提交：用户的 lockfile 按提交 hash 锁定，改写历史会让他们重装时 404。
 

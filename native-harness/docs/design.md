@@ -192,9 +192,9 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - **判定 origin**：
   - 存储里有同一 harness 的 `ref` → resume；
   - 否则在接管终端会话、且选了副本（`adopted.fork`）→ `copy`；
-  - 否则是 dsh fork 出来的会话：取父会话最近的检查点，并校验检查点到分叉边界之间没有用户消息、助手消息或工具事件 → fork；
-  - 校验不通过 → 新上下文，并显示一条提示。
-- 检查点在原生 `turn-end` 和 dsh 提交最终 assistant 事件之后才写入。
+  - 否则是 dsh fork 出来的会话（会话头 `isSeeded`）：在继承的日志里从分叉边界往回找对话的最后一条事件，最多回看 512 条。它必须是一条 `assistant/message`，也就是它之后没有用户消息、助手消息或工具事件。再按这条消息的 dsh id 找检查点，找到且属于同一 harness → fork；
+  - 找不到 → 新上下文，并显示一条提示。
+- 检查点在原生 `turn-end` 和 dsh 提交最终 assistant 事件之后才写入，记下那条 `assistant/message` 的 seq、dsh id 和切点。分叉原样继承这条消息，id 不变，所以检查点是哪个会话记的都找得到，分叉的分叉也一样。没记 id 的旧检查点按 seq 在父会话的记录里找；父会话取会话头的 `parentSession`（侧边会话才有），或工厂记下的 `forkedFrom`（3.7）。
 - **接管终端会话**（`adopt`）：只在会话没打开、没有自己的 `ref` 和检查点时可以设或取消，在会话锁里执行。直接续接时把 `ref` 指向终端会话，副本则只记 `adopted`，等副本报出自己的 id 再写 `ref`。换一个或取消时，连同上一次接管设的 `ref` 一起去掉。有 `adopted` 时打开会话带一条提示；第一次 `committed` 清掉 `adopted`。
 - **工作目录**：打开原生会话前 `await workingDirectory.ensure(agent, signal)`（`RuntimeDeps.cwd`）。它校验目录存在，工作树没了按 dsh 的规则退回原项目。forge 建工作树时第一条消息被挡在 maintenance 里，原生会话要到那之后才打开，所以这里拿到的就是工作树。实际打开的目录记进存储，ResumeAction 的 `cd` 用它。原生进程打开后 dsh 再改目录，要等下一次打开才生效。
 
@@ -212,7 +212,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - 带额外选项、没有允许本次、dsh 策略不是 `ask`、或面板不可用时，改用提问卡片；
   - 计划审阅用提问接口的公开展示意图 `intent: { kind: 'plan-review', approve }`，渲染为 dsh 的"计划待审"卡片。不传 `callId`：它指向 dsh 自己的 `exit_plan_mode` 调用，侧栏会找不到；
   - 卡片被关闭（`ASK_CANCELLED`）按回答处理，见第 2 节；UI 断开不视为同意。
-- **SessionStore**：storageDomain `native_harness/sessions`，每个会话一条记录（harness、设置（含 `fast`、`endpoint`）、ref、接管的终端会话 `adopted`（id、标题、是否副本）、上一个原生进程所在的端点 `lastEndpoint`、原生会话上次打开的 cwd、检查点、已转发的消息 id），同一会话的更新串行执行。新增字段都是可选的，旧记录照常读。
+- **SessionStore**：storageDomain `native_harness/sessions`，每个会话一条记录（harness、设置（含 `fast`、`endpoint`）、ref、接管的终端会话 `adopted`（id、标题、是否副本）、上一个原生进程所在的端点 `lastEndpoint`、原生会话上次打开的 cwd、检查点、已转发的消息 id），同一会话的更新串行执行。新增字段都是可选的，旧记录照常读。`checkpointOf(message)` 遍历整张表找记了这条消息的检查点：表在内存里，每个会话最多留 64 个检查点。
 - **终端会话**（`terminal.ts`）：`terminalSessions` 用 Agent SDK 的 `listSessions({ dir: cwd, includeWorktrees: false, includeProgrammatic: false })`，和终端 `/resume` 一样不列 SDK 会话（`sdk-*` 标签），只列在 cwd 本身开的会话，所以续接时工具在原来的目录里跑。dsh 自己的原生会话标签是 `native-harness`（以前是 `t3-code`），不算 SDK 会话，所以另外排除：它们以 dsh 会话 UUID 为 id，存储里有 `session-<id>` 的 Claude 记录就算。dsh 直接续接过的终端会话 id 不是 dsh 的 UUID，仍会列出。最多 30 个。"终端里开着"读 Claude Code 的进程登记 `<CLAUDE_CONFIG_DIR 或 ~/.claude>/sessions/<pid>.json`（`sessionId`、`pid`），进程还在就算开着；格式没有文档，读不出来的条目跳过。`adopt` 再按 id 用 `getSessionInfo` 在同一目录里确认一次，开着的会话只能选副本。
 
 ### 3.6 预设入口
@@ -221,12 +221,13 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ### 3.7 Agent 层（配置开关 `agentLayer`，默认关）
 
-原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；默认关闭，仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.2.3-alpha.3。
+原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；默认关闭，仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.2.3-alpha.4。
 
-- **NativeAwareLoop**（`src/host/loop.ts`，入口 `dsh-native-harness/loop`）：继承 dsh 的 `AgentLoop`，覆盖 `createAgent`、`resume`，仍以 `agentLoop` 提供服务，工厂槽和 `inbox`、`modelSelection` 两个投影由父类注册。profile patch 停用 `agent-loop`，插入 `native-agent-loop`；没有驱动接入（开关关闭）时它就是 dsh 的循环。
-  - 预设是原生的走原生一支，照循环的工厂生命周期写：准备 Session、持久化写句柄和 seed、`sessions.enter`/`announce`、恢复中断时认领的输入、`setup` 与 `commit()`、`agents.enter`/`announce`、失败回滚、按序销毁；恢复时给崩溃留下的未闭合轮次补 `interrupted` 收尾。只用公开导出，唯一用到的弃用接口是存 seed 时的 `session.snapshotEvents()`，和循环自己一样。
+- **NativeAwareLoop**（`src/host/loop.ts`，入口 `dsh-native-harness/loop`）：继承 dsh 的 `AgentLoop`，覆盖 `createAgent`、`createFromData`、`resume`，仍以 `agentLoop` 提供服务，工厂槽和 `inbox`、`modelSelection` 两个投影由父类注册。profile patch 停用 `agent-loop`，插入 `native-agent-loop`；没有驱动接入（开关关闭）时它就是 dsh 的循环。
+  - 预设是原生的走原生一支，照循环的工厂生命周期写：经 `ctx.sessionData` 新建或打开会话数据（数据持有写句柄；新建时存 seed，打开时给崩溃留下的未闭合轮次补 `interrupted` 收尾）、用数据构造 Session、`data.flush()` 存下还没落盘的部分、`sessions.enter`/`announce`、恢复中断时认领的输入、`setup` 与 `commit()`、`agents.enter`/`announce`、失败回滚、按序销毁。只用公开导出。
+  - `createFromData` 拿到的是别人建好的会话数据（dsh 的会话控制器分叉时走这里），预设从数据的会话头和第一轮之前的 `agent-preset/selected` 读。
   - `resume` 只有会话 id：先开只读句柄，读到第一条 `turn/start` 为止，取最后一条 `agent-preset/selected`（没有就用会话头）判断走哪一支。
-  - 分叉：dsh 0.2.3 的普通分叉不在会话头写 `parentSession`。工厂拿到 `parentSource` 时把父会话记进插件存储的 `forkedFrom`，SessionRuntime 打开原生会话时据此分叉。
+  - 分叉：dsh 0.2.3 的普通分叉不在会话头写 `parentSession`，0.2.3-alpha.4 起会话控制器分叉时也不再告诉工厂父会话是谁，所以原生会话的分叉点按继承到的消息找（3.3），不靠父会话。子智能体的分叉仍经 `createAgent` 带 `parentSource`，工厂把父会话记进插件存储的 `forkedFrom`，只给没记消息 id 的旧检查点用。
   - 一个 Agent 建好后种类不变。空白会话被就地换到另一种引擎的预设时（dsh 不带预设地复用空白会话会这样做，页面上由 4 的 keep-mode 拦住；别的插件直接调 `agentPresets.select` 也会），工厂监听 `agent-preset/selected`，销毁句柄，调 `sessionController.resolveAgent(id)` 按新预设恢复，待处理的输入跟过去。页面上被销毁的会话实例一直标着已删除，只能刷新。
 - **组合根**：开关打开时把驱动（`harnessOf`、NativeAgent 的依赖、当前模型、分叉）接到 loop 上。Route 不再管 NativeAgent；dsh 循环的 Agent 建好时如果停在隐藏 provider（旧路径写过的会话），恢复原来的模型选择。模型选择 RPC 成功后通知 NativeAgent 写 `model/selection`；审批和提问面板等 NativeAgent 把之前的事件写完再弹，卡片顺序和旧路径一致。
 
@@ -335,7 +336,9 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - `tests/host-tools.test.ts`：名单和会话作用域取交集、没有可交的工具时不建端口、只执行交出去的工具且失败以错误结果返回、配置校验；HTTP 端点用真实的 MCP 协议走一遍 `initialize`、`tools/list`、`tools/call`，并核对缺密钥、错密钥、错路径、会话关闭后的拒绝；三个 Adapter 各自把端口变成什么（Claude 的 `mcpServers` 和 `allowedTools`、Codex 的线程配置、Antigravity 的工具名和自动放行）。
 - `tests/bridge.test.ts`、`tests/review.test.ts`、`tests/steer.test.ts`：Fake harness 加安装版 agent-loop / token-meter / tool-todo / native 工具注册表的内存组合，会话从全局默认模型起步、由 Route 选回隐藏 provider，只通过 Interface 断言。覆盖排序、每步用量、notice 步骤、插话、取消、续跑、连续无工具调用、停止后发送、停止后原生执行插话、准备期间取消、token 唯一、分叉校验、模式同步、任务清单。
 - `tests/route.test.ts`：创建即路由且不带推理等级、空白会话切入原生预设立即路由、切出恢复原选择、再切入、换到另一个 harness 预设不带走模型、切出后发消息走普通模型、内存没有原选择时退回创建时的模型、`/model`（含轮次中途）被改回、活会话与冷会话换模型、存储模型从下一步生效、兜底失败不发给别的模型。测试组合的 `harnessOf` 跟随可切换的预设。
-- `tests/runtime.test.ts`：原生会话在 `cwd` 依赖给出的目录打开（而不是会话头的项目目录），存储记下最近一次打开的目录；会话头没有父会话（dsh 0.2.3 的分叉）时按工厂记下的 `forkedFrom` 分叉。
+- `tests/runtime.test.ts`：原生会话在 `cwd` 依赖给出的目录打开（而不是会话头的项目目录），存储记下最近一次打开的目录；分叉按继承到的回答的消息 id 找检查点（记它的会话和分叉无关也找得到）、没有会话记过这条回答时是新上下文并带提示、回答之后还有对话事件时不分叉、别的 harness 的回答不分叉；旧检查点没有消息 id 时按工厂记下的 `forkedFrom` 分叉；提交轮次时检查点带上消息 id。
+- `tests/store.test.ts`：存储域上的会话存储按消息 id 跨会话找检查点，没记 id 的旧检查点不参与。
+- `tests/loop.test.ts`：工厂（NativeAwareLoop）接安装版 dsh 和 dsh 的 JSONL 持久化后端，会话真的落盘再读回。原生预设的会话新建、跑一轮、销毁、恢复后接着跑，读回的日志通过 dsh 的校验且没有重复事件；照 dsh 分叉会话的做法（数据分叉后交给 `createFromData`）得到的子会话跑在 NativeAgent 上，原生会话从父会话那一轮的切点分叉；分叉的分叉从真正跑过那一轮的会话分叉；继承的轮次没有切点时是新上下文并带提示；别的预设的数据仍交给 dsh 的循环。
 - `tests/endpoints.test.ts`：端点配置的默认值与校验（id 格式、重复 id、默认端点不存在）、生效端点的回退顺序、端点环境替换宿主的上游变量，`$NAME` 只在凭据存储、只在环境变量、两处都有（存储优先）、两处都没有（报错指出变量）时各自的结果（解析函数用替身）；用记录启动环境的假 `claude` 验证：解析期间的两条消息只启动一个进程，用的是存储里的值，期间切换端点就在新端点上启动，缺变量或会话已关闭时不启动进程；没配端点时：三个 `NATIVE_HARNESS_ANTHROPIC_*` 都没有就保留宿主的 `ANTHROPIC_*`，有 URL 和 token 时替换宿主的上游（宿主的 key 不留），只有 key 时只写 key，只有 URL 时报错指出缺的变量，有端点时不读这三个变量；假 `claude` 验证每个进程按启动时存储里的值启动，只有 URL 时不启动进程，目录进程也用这三个变量；切换提示显示在对话里且端点写进存储。
 - 真实 CLI 烟测（端点）：在网关 A 上跑一轮（宿主的 `ANTHROPIC_*` 已清掉），空闲时切到网关 B 返回 `applied` 并释放进程，下一条消息在网关 B 上启动，先出"已切换到网关 B"再出 `endpoint` 事件，请求到达 网关 B（当时额度用完，返回 429）。
 - `tests/terminal.test.ts`：终端会话列表排除 dsh 自己的会话、标题回退顺序、上限 30、开着的标记；按 id 查找；进程登记只认进程还在的条目，坏文件和非 json 文件跳过；`startOptions` 的四种组合；直接续接与副本的 origin 和提示、副本报出 id 后改为 resume、第一次 committed 清掉接管；换一个、取消、已有自己会话时拒绝、会话已打开时拒绝。
