@@ -92,10 +92,13 @@ sharedWorkspaceLockfile: false
 minimumReleaseAgeExclude:
   - '@deepseek-ai/*'
 
-# Install scripts of pi-ai's transitive dependencies are not needed to build or test.
+# Install scripts that are not needed to build or test: those of pi-ai's transitive
+# dependencies, and koffi's. koffi loads from its prebuilt platform package; the JSONL
+# session backend in native-harness's tests calls it on Windows only.
 allowBuilds:
   '@google/genai': false
   protobufjs: false
+  koffi: false
 
 # native-harness drives the locally installed `claude` CLI; the Agent SDK's bundled binaries are not needed.
 ignoredOptionalDependencies:
