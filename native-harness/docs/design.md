@@ -1,6 +1,6 @@
 # dsh-native-harness 设计：模块与接口
 
-状态：0.1.0 已实现，含第二轮打磨（默认值配置、计划审批、插话语义、任务清单、原生会话入口）、第三轮（跟随 dsh 工作目录、提前路由、并排模型菜单、agent-team 开关、Codex 快速模式）和第四轮（Antigravity Adapter，经 `agy acp`）。本文按实现更新，用法见 [README](../README.md)。基线：dsh 0.2.2-rc.1、Claude Code 2.1.303（Agent SDK 0.3.303）、Codex 0.166.0；已适配 dsh 0.2.2-rc.5；Agent 层（3.7，配置开关，默认关闭）和模式选择器在 dsh 0.2.3-alpha.3 上开发。Antigravity：agy 1.5.15，ACP v1，`@agentclientprotocol/sdk` 2.9.1。
+状态：0.1.0 已实现，含第二轮打磨（默认值配置、计划审批、插话语义、任务清单、原生会话入口）、第三轮（跟随 dsh 工作目录、提前路由、并排模型菜单、agent-team 开关、Codex 快速模式）和第四轮（Antigravity Adapter，经 `agy acp`）。本文按实现更新，用法见 [README](../README.md)。基线：dsh 0.2.2-rc.1、Claude Code 2.1.303（Agent SDK 0.3.303）、Codex 0.166.0；已适配 dsh 0.2.2-rc.5；Agent 层（3.7，配置开关，默认打开）和模式选择器在 dsh 0.2.3-alpha.3 上开发。Antigravity：agy 1.5.15，ACP v1，`@agentclientprotocol/sdk` 2.9.1。
 
 术语沿用 codebase-design：Module、Interface、Implementation、Seam、Adapter、Depth、Leverage、Locality。Interface 指调用方必须知道的全部内容，包括不变式、顺序和错误模式，不只是类型签名。
 
@@ -219,9 +219,9 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 三个预设都用 `dsh-native-harness/preset`，它在预设作用域注册观察工具 `native_activity`，以及 `/permission`、`/native` 两条命令（3.8）。预设另外只挂 dsh-tool-todo（`allowParallelInProgress: true`），用来显示原生的任务清单；它的工具定义进的是 dsh 请求，隐藏 provider 不转给原生。dsh 的其他工具、技能发现、计划、目标、压缩和子代理都不挂。
 
-### 3.7 Agent 层（配置开关 `agentLayer`，默认关）
+### 3.7 Agent 层（配置开关 `agentLayer`，默认开）
 
-原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；默认关闭，仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.2.3-alpha.4。
+原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；关掉时仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.2.3-alpha.4。
 
 - **NativeAwareLoop**（`src/host/loop.ts`，入口 `dsh-native-harness/loop`）：继承 dsh 的 `AgentLoop`，覆盖 `createAgent`、`createFromData`、`resume`，仍以 `agentLoop` 提供服务，工厂槽和 `inbox`、`modelSelection` 两个投影由父类注册。profile patch 停用 `agent-loop`，插入 `native-agent-loop`；没有驱动接入（开关关闭）时它就是 dsh 的循环。
   - 预设是原生的走原生一支，照循环的工厂生命周期写：经 `ctx.sessionData` 新建或打开会话数据（数据持有写句柄；新建时存 seed，打开时给崩溃留下的未闭合轮次补 `interrupted` 收尾）、用数据构造 Session、`data.flush()` 存下还没落盘的部分、`sessions.enter`/`announce`、恢复中断时认领的输入、`setup` 与 `commit()`、`agents.enter`/`announce`、失败回滚、按序销毁。只用公开导出。

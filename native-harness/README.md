@@ -47,7 +47,7 @@
   - `/native effort <id>` 换推理等级；`/native mode <id>` 换权限模式，写原生模式的 id。
   - 模型、等级和模式按 id 或名称匹配，不区分大小写，一个词一个参数；写错时报错并列出可选的。
   - 两种用法。客户端有 `/` 菜单、读 dsh 命令表的，在菜单里选它。客户端把不认识的斜杠命令当普通消息发出的，直接发这一行：插件自己回复，不发给原生，也不为它打开原生会话；任务运行中发来的，等这一轮结束后回复。
-  - 当消息发时有三个条件：打开了 `agentLayer`（见"安装"）；整条消息只有这一行；不带附件。不满足时它被当成普通文字发给原生。
+  - 当消息发时有三个条件：`agentLayer` 开着（默认如此，见"安装"）；整条消息只有这一行；不带附件。不满足时它被当成普通文字发给原生。
 - **引用其他对话**：`@` 引用 dsh 的其他对话时，dsh 附上的对话快照（双方的文字和压缩摘要，不含工具调用）会和这条消息一起转给原生。快照大小由 dsh-session-reference 的配置决定。
 - **附件**：图片直接交给原生。其他文件不传内容，原生收到一段文字，写着文件名、大小和它在这台主机上的只读副本的路径，要用时自己去读，和 dsh 自己的 agent 收到的一样。这段文字排在这条消息的文字后面，所以带文件的斜杠命令照常生效；它只发给原生，dsh 的对话里显示的还是文件本身。
 - **技能与命令**：输入 `/`，菜单里有"Claude Code · 技能 / 命令"或"Codex · 技能 / 命令"分组，内容是 harness 实际发现的技能。
@@ -145,12 +145,12 @@ dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#<tag>&path:/nati
       antigravity: { model: gemini-4-neon, effort: high, mode: auto }
     providerIcons: {}          # 模型菜单里 provider 的图标，按 provider id 写
     hostTools: {}              # 交给原生会话的宿主工具，空表示不交，见下文
-    agentLayer: false          # 实验：原生会话由插件自己的 Agent 驱动，见下文
+    agentLayer: true           # 原生会话由插件自己的 Agent 驱动；false 回到隐藏 provider 的旧路径，见下文
 ```
 
 模型 id 用 harness 自己的名字（Claude 的别名如 `opus`、`sonnet`，Codex 的模型名，Antigravity 的模型系列如 `gemini-4-neon`、`gemini-3.8-flash`、`claude-opus-5-5`），权限模式 id 是：Claude 的 `default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`，Codex 的 `read-only`、`auto`（请求批准）、`auto-review`、`full-access`，Antigravity 的 `default`、`accept-edits`、`auto`、`plan`。Antigravity 的推理等级是 agy 的思考等级（`low`、`medium`、`high`、`xhigh`，按模型而定）。推理等级不在所选模型支持的范围内时，改用该模型自己的默认等级。`defaults.codex.fast` 只对提供 fast 档的模型起作用。
 
-`agentLayer` 打开时，原生预设的会话不再借 dsh 循环和一个隐藏的模型 provider 运行，而由插件实现的 dsh Agent 直接驱动原生 harness（设计见 [docs/design.md](docs/design.md) 3.7）。两条路径写出的会话互相兼容，开关可以随时切回来，已有会话在另一条路径上照样续接。默认关闭。
+`agentLayer` 默认打开：原生预设的会话由插件实现的 dsh Agent 直接驱动原生 harness（设计见 [docs/design.md](docs/design.md) 3.7）。设成 `false` 时，它们借 dsh 循环和一个隐藏的模型 provider 运行，是早先的路径。两条路径写出的会话互相兼容，开关可以随时切回来，已有会话在另一条路径上照样续接。
 
 `claudeEndpoints` 列出 Claude Code 可以切换的上游，比如两个 API 网关：
 

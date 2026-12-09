@@ -28,8 +28,8 @@ export const Config = Schema.object({
         .description('Antigravity CLI executable (name on PATH or absolute path), started as `agy acp`.'),
     idleMinutes: Schema.number().min(1).max(1440).default(15).description('Close an idle native process after this many minutes.'),
     agentLayer: Schema.boolean()
-        .default(false)
-        .description('Run native presets on the Agent layer (in development); off keeps the hidden provider.'),
+        .default(true)
+        .description('Run native presets on the Agent layer; off keeps the hidden provider.'),
     defaults: Schema.object({
         'claude-code': Schema.object({
             ...settingsFields('opus', 'xhigh', 'auto', 'Claude Code'),

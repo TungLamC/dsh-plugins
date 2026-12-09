@@ -109,3 +109,9 @@ test('Claude processes carry the configured entrypoint, never an inherited one',
     else process.env.CLAUDE_CODE_ENTRYPOINT = inherited
   }
 })
+
+test('native presets run on the Agent layer unless the configuration turns it off', () => {
+  const parse = Config as unknown as (value: unknown) => Config
+  assert.equal(parse({}).agentLayer, true)
+  assert.equal(parse({ agentLayer: false }).agentLayer, false)
+})
