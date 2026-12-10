@@ -7,7 +7,7 @@
 ## 0. 约束
 
 - harness 由 dsh agent 预设 `claude-code-native`、`codex-native`、`antigravity-native` 承载，第一轮后不切换。
-- Claude Code、Codex、Antigravity 保有自己的 agent 循环、工具、权限、技能和会话。dsh 只送用户输入和显式操作。
+- Claude Code、Codex、Antigravity 保有自己的 agent 循环、工具、权限、技能和会话。dsh 只送用户输入和显式操作。唯一的例外是 Antigravity 的跳过权限检查模式，由 Adapter 代答审批（见 2.3）。
 - 默认不给原生注入任何工具，原生进程的启动参数和没有这个插件时一样。只有配置 `hostTools` 列出的宿主工具，才经 MCP 交给原生（3.9）；这是唯一的例外，由 profile 逐个工具开启。
 - 只用公开接口：不改 DOM，不打补丁，不调用 `snapshotEvents`、`eventAt`、`ownEvents`、`appendPluginRecord`，也不直接向会话日志写 `assistant/message`、`tool/call`。不用 dsh 标为 deprecated 的 `agent/request`、`sessionProjections.stateOf`。
   - 例外一处（TungLamC/dotfiles#104，2026-12-03 定）：页面上包了 dsh 的 `ctx.sessions.create`，见 4 的 keep-mode。不包的话，进工作区会把留下的空白会话原地换引擎（3.7），而公开接口里没有能拦住它的地方。找到不打补丁的做法后去掉它（TungLamC/dotfiles#105）。
@@ -132,6 +132,12 @@ host    NativeHarness    组合根：隐藏 provider、RPC
 - **工具**：`tool_call` / `tool_call_update` 按 `toolCallId` 合并字段。Activity 只用 ACP 标准字段：`kind` 决定类型和标题，`title`（或 `locations`）作摘要，`rawInput` 作通用输入，`content` 里的 diff 作 diffs；结果取 `content` 文本或 `rawOutput`，结束时报告的 diff 放进 `outcome.diffs`。不按 agy 的工具名或参数写逻辑。已结束轮次的工具 id 记在一个有上限的集合里，之后的迟到更新丢弃。ACP 的 `plan` 更新映射为 `todos`。
 - **审批**：先确保工具已 `tool-start`，结束当前 call，再调 `interactions.approve`。选项按 `kind`：第一个 `allow_once`、`reject_once` 是 dsh 的允许和拒绝，其余作为 choices（标签用 agy 原文）；没有 `allow_once` 时 `allowOnce: false`。没有 `reject_once` 的拒绝回 `cancelled`。
 - **提问**：agy 的原生提问也走 `request_permission`，选项就是答案，ACP 没有区分的办法。agy 用 `interaction_` 开头的 `toolCallId` 标记（T3 Code 同样这样判断），`permission.ts` 的 `isQuestion` 是 Adapter 唯一依赖 agy 约定的地方。识别出来走 `interactions.ask`，关闭卡片或选项以外的答案回 `cancelled`；识别不出来时按审批卡片列出同样的选项，照样能答。
+- **跳过权限检查**：agy 只在启动时接受 `--dangerously-skip-permissions`，它的模式里没有免审批的，运行中切不了；`agy acp` 也不接受 `--settings`。靠重启切换要等空闲，重启还会结束 agy 的后台任务。所以 `skip-permissions` 是 Adapter 自己的模式（`SKIP_PERMISSIONS`），agy 不知道它：
+  - 目录在 agy 的模式后面加上它（`risky`），前提是 agy 提供它所依托的 `default`。
+  - 发给 agy 的模式是 `default`（`agyMode`）。agy 报回 `default` 不算它自己切换；agy 自己切到别的模式（比如 `/plan`）照常上报，会话就离开这个模式，不会自己回来。
+  - 这个模式下，审批请求里恰好有一个 `allow_once` 时直接选它，不调 `interactions.approve`，工具卡片照常显示。仍交给用户的：提问（`isQuestion`）、`kind` 为 `switch_mode` 的工具、没有 `allow_once` 或有多个的请求。多个 `allow_once` 是没被认出来的提问的答案；宿主工具的自动允许用同一个判断（`allowOnce`）。
+  - `apply` 切进切出都返回 `applied`，不重启；agy 本来就在 `default` 时不发请求。切换时已经弹出的审批卡片留给用户。
+  - 这是 Adapter 唯一替 agy 自己的工具决定审批的地方，偏离了"权限归 harness"。它和启动参数不等价：agy 用审批请求来问的都放行。启动参数下 agy 仍会拦的操作（更新日志提到系统命令黑名单、管理员要求复核的操作）如果也这样来问，同样会放行；这两种没有实测。agy 提供运行时可切的免审批模式后，换成它的。
 - **轮次**：每次 `session/prompt` 是一个 `origin: 'user'` 的轮次，结果的 `stopReason` 决定结局：`cancelled` 为 interrupted，`refusal` 为 failed，`max_tokens` / `max_turn_requests` 先发 `notice` 再 completed，请求出错为 failed。
   - **没有插话**：prompt 进行中 `send` 进队列，回执 `queued`；这一轮结束（包括中断）后，队列合成下一个 prompt，`turn-start.inputIds` 带上所有 id。进程丢失时丢弃队列并记日志。
   - **原生轮次**：没有 prompt 时收到正文、工具或计划更新（agy 在后台任务结束、定时唤醒后自己接着回复），开一个 `origin: 'native'` 的轮次。它在下一次用户 `send` 前结束，或者在没有待决审批、工具都已结束、8 秒没有新更新时结束；工具一直不结束（比如服务器）时，安静 60 秒后结束。
@@ -260,13 +266,13 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
     | dsh 档位 | Claude Code | Codex | Antigravity |
     | --- | --- | --- | --- |
-    | `danger-full-access` | `bypassPermissions` | `full-access` | 不映射，目录里没有这个 id，报错 |
+    | `danger-full-access` | `bypassPermissions` | `full-access` | `skip-permissions`（Adapter 自己的模式，见 2.3） |
     | `auto` | `auto` | `auto-review` | `auto`（同名的原生 id） |
     | `workspace-write` | `default` | `auto` | `default` |
 
   - 档位名和原生 id 同名时档位名优先，因为通用客户端发的是档位名：Codex 会话里 `/permission auto` 是 dsh 的 Auto（`auto-review`），Codex 自己的 `auto` 用 `workspace-write` 到达。
   - 没有参数时返回当前模式和目录里的模式，同时发出模式的选择卡片（见下）；`select` 报 `next-turn` 时照实说明，`unsupported` / `rejected` 是错误并列出可选的模式。
-- **镜像**：`mirrorPreset` 把会话的 dsh 档位写成 `presetOfMode` 的结果，和当前档位相同时不写。harness 的免审批模式（Claude `bypassPermissions`、Codex `full-access`）是 `danger-full-access`，其余都是 `workspace-write`。
+- **镜像**：`mirrorPreset` 把会话的 dsh 档位写成 `presetOfMode` 的结果，和当前档位相同时不写。harness 的免审批模式（Claude `bypassPermissions`、Codex `full-access`、Antigravity `skip-permissions`）是 `danger-full-access`，其余都是 `workspace-write`。
   - 触发点：打开原生会话前（`prepare`）、`select` 成功后、harness 自己切换模式（`saveMode`）。冷会话等到下次打开。
   - 从不写 `auto`：dsh 的 Auto 会让模型审每次审批，而原生会话自己决定审批。原来 `prepare` 里把 `auto` 改回 `workspace-write` 的处理并入这里。
   - 部署没配目标档位时（`set` 抛错）保持原样，记一条日志。
@@ -321,7 +327,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - Antigravity：`session/new`、`session/resume`、`session/load` 的 `mcpServers` 里按 HTTP 服务给出。agy 1.5.25 不声明 `mcpCapabilities`，但会去连按 URL 给的服务，所以不看这个能力。agy 调用 MCP 工具前会发权限请求，名字是 `mcp_<服务>_<工具>`；是宿主工具时 Adapter 直接选「允许本次」，不弹卡片。
 - **HTTP 端点**（`McpEndpoint`）：给不能在自己进程里放服务的 harness 用，第一次有会话需要时才开始监听，只听 `127.0.0.1` 的随机端口。每个原生会话一条不可猜的路径加一个 Bearer 密钥，两者不对就在解析请求之前拒绝；会话关闭时注销。无状态，每个请求单独应答，不提供服务端推送。
 - dsh 升级时核对：`ctx.tools.get(name, agent)` 和 `ctx.tools.execute` 的批量签名（0.2.2-rc.5 和 0.2.3-alpha.3 相同）；结果的 `content` 里文本块的形状。
-- 原生升级时核对：Codex `mcp_servers.<名字>` 的三个字段名；agy 给 MCP 工具起的名字；Agent SDK `sdk` 类型服务的 `instance`。
+- 原生升级时核对：Codex `mcp_servers.<名字>` 的三个字段名；agy 给 MCP 工具起的名字；Agent SDK `sdk` 类型服务的 `instance`；agy 的审批请求是否还是一个 `allow_once` 加拒绝项，agy 是否有了自己的免审批模式（有了就去掉 `skip-permissions`）。
 
 ## 4. Client
 
@@ -364,8 +370,9 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - 真实 CLI 烟测（端点）：在网关 A 上跑一轮（宿主的 `ANTHROPIC_*` 已清掉），空闲时切到网关 B 返回 `applied` 并释放进程，下一条消息在网关 B 上启动，先出"已切换到网关 B"再出 `endpoint` 事件，请求到达 网关 B（当时额度用完，返回 429）。
 - `tests/terminal.test.ts`：终端会话列表排除 dsh 自己的会话、标题回退顺序、上限 30、开着的标记；按 id 查找；进程登记只认进程还在的条目，坏文件和非 json 文件跳过；`startOptions` 的四种组合；直接续接与副本的 origin 和提示、副本报出 id 后改为 resume、第一次 committed 清掉接管；换一个、取消、已有自己会话时拒绝、会话已打开时拒绝。
 - 真实 CLI 烟测（接管）：一个会话里记一个词，再用构建后的 Adapter 以 `copy` 和 `resume` 各问一次，都答对；副本的 id 是 dsh 会话的 UUID，原会话文件不变；直接续接时原会话文件变长。在别的目录按 id resume 也能续上，内容追加在原目录的文件里。一个常用目录的真实终端会话列出 30 个、约 0.7 秒，正开着的 3 个都标为开着；按真实存储排除后，带 `native-harness` 标签的 dsh 会话不再出现。Claude CLI 在 SDK 模式下不接受 `cli` 标签（改记 `sdk-cli` / `sdk-ts`），没法用 SDK 造一个"终端会话"，所以列表本身只用真实终端会话验证过。浏览器里的界面还没验收。
-- `tests/antigravity.test.ts`：用 ACP SDK 的 `agent()` app 搭脚本化的假 agy，经进程内连接驱动 Adapter，只通过 Harness Interface 断言。覆盖目录（模型系列与各自等级、模式、命令、用完关闭、缓存）、轮次结束时仍在跑的工具进后台任务列表并在结束时移出（中断和进程丢失不留）、新会话显式设置与 ref、等级不支持时的处理、resume 与 load（回放不进事件流）、fork 降级与 copy 报错、文本图片和命令输入、调用边界与工具配对（含轮次结束时仍开着的工具）、只在单次调用的轮次带用量、审批选项映射与先出工具卡片、提问识别与取消、`apply` 的 applied / rejected、模式同步、中断撤回审批后能继续、运行中发送排队、原生轮次的开始与结束、原生轮次让位给新输入、进程丢失后重连续接、上下文窗口、未登录提示、关闭。
+- `tests/antigravity.test.ts`：用 ACP SDK 的 `agent()` app 搭脚本化的假 agy，经进程内连接驱动 Adapter，只通过 Harness Interface 断言。覆盖目录（模型系列与各自等级、模式、命令、用完关闭、缓存）、轮次结束时仍在跑的工具进后台任务列表并在结束时移出（中断和进程丢失不留）、新会话显式设置与 ref、等级不支持时的处理、resume 与 load（回放不进事件流）、fork 降级与 copy 报错、文本图片和命令输入、调用边界与工具配对（含轮次结束时仍开着的工具）、只在单次调用的轮次带用量、审批选项映射与先出工具卡片、提问识别与取消、`apply` 的 applied / rejected、模式同步、中断撤回审批后能继续、运行中发送排队、原生轮次的开始与结束、原生轮次让位给新输入、进程丢失后重连续接、上下文窗口、未登录提示、关闭。跳过权限检查：目录多出这个模式；agy 留在 `default`、没收到这个模式名；主会话和子代理的审批不弹卡片直接允许，工具卡片照常；提问、`switch_mode`、多个 `allow_once`、没有 `allow_once` 的请求仍交给用户；切进切出立即生效且不向 agy 发请求，从 `plan` 切入时把 agy 设回 `default`；agy 报回 `default` 不算切换，自己切到 `plan` 则离开这个模式。
 - 真实 CLI 烟测（Antigravity，agy 1.5.15，个人账号，临时工作区）：用构建前的 Adapter 直接连 `agy acp`：目录约 20 秒，11 个模型系列各带等级、4 个模式、13 条命令；默认模式下运行 shell 命令先弹审批，允许后执行并拿到输出，调用边界正确；运行 `sleep 40` 时中断，轮次以 interrupted 结束，同一进程接着答下一轮，那一轮带用量；能拿到上下文窗口。后台任务另测了一次：常驻 `http.server` 在轮次结束后进 `tasks()`；从外部杀掉后 agy 报告结束，列表清空；另一轮被中断时 agy 结束了它（端口关闭）并报告，列表清空。浏览器里的界面还没验收。
+- 真实 CLI 烟测（Antigravity 跳过权限检查，agy 1.5.25，个人账号，临时工作区）：直接走 ACP：`agy acp` 带不带 `--dangerously-skip-permissions`，报的模式都是 `default`、`accept-edits`、`auto`、`plan`；带上后 shell 命令和写 `.env` 都不发审批请求；不带时每个命令和写文件各发一个 `allow_once` 加 `reject_once` 的请求，答哪个就按哪个办；子代理的请求在同一个会话里，`toolCallId` 带子代理的前缀；`plan` 模式把计划写成文件后结束轮次，用正文请用户回复批准，`ask_question` 也是输出正文后结束轮次，这两种都没有发审批请求。用构建后的 Adapter：目录是 agy 的四个模式加 `skip-permissions`；`default` 模式下 `touch` 弹审批，拒绝后文件没建；`apply` 切到 `skip-permissions` 返回 `applied`，同样的命令和交给子代理的命令都不弹审批，文件建出来了，工具卡片照常；切回 `default` 返回 `applied`，又弹审批；全程没有 `mode` 事件。没验收的：`switch_mode` 类请求和带 Ask 规则、管理员策略的账号在真实 agy 上的表现，浏览器里的按钮和确认框。
 - `tests/agent.test.ts`（组合在 `tests/agent-support.ts`）：NativeAgent 接 Fake harness 和安装版 dsh 的真实 Session（挂上 dsh 循环只为它注册的 `inbox`、`modelSelection` 投影），对会话事件序列断言。覆盖一轮多步骤和每步用量、检查点、实时帧、inbox 与循环投影一致、只有提示的输入不碰原生、插话立即转发并在下一次调用时显示、停止时中断并丢弃迟到输出、调用中途停止保留已输出部分、原生自发的轮次、模式同步、任务清单走 dsh 的 todo 工具、pre-step 附加的会话引用随消息转发、pre-step 拒绝、initiator 和 turn-stopping 的顺序、停止后原生续跑的插话只显示一次、准备期间停止、停止后发送、`keepInbox` 停止后排队消息不自动跑、准备中的插话在停止时撤回、dsh 落后原生几轮时工具结果不丢、跨调用仍开着的工具记 `unknown`、原生失败、打不开原生、原生会话中途结束后重开、`/model`、空闲回收和后台任务推迟回收、原生轮次晚于停止才开始、pre-step 失败不反复重试、轮次之间的提示、第一步占住系统头（之后由 dsh 循环接着写系统指令也能读回），以及 `retry.test.ts` 的五个重试场景。每个测试结束时用 dsh 的 `assertReleasedV4Relationships` 检查写出的日志，和持久化层每次加载时做的检查相同。
 - `tests/retry.test.ts`：`api_retry` 到失败代码和原因的映射（连接错误、529、429、5xx、其他状态码、等响应头超时）和失败时追加的重试说明；经 TurnBridge 和真实 dsh 会话：几次重试后有响应，是同一 `retryId` 的 `llm/retry` 加各自的 `llm/retry-started`，turn 和 step 与 `step/start` 一致，正文里没有重试文字；停止时还在等待的重试不补 `llm/retry-started`，步骤结束后计时器也不补；下一次重试先于计时器到来时先补上一次的 `started`；同一步里响应中断后再重试接着这一步的那一串，后面的步骤再失败开新的一串；Claude Adapter 直接喂 SDK 帧：重试中失败的轮次报错带重试说明，`message_start` 之后的失败不带。
 - `tests/overrides.test.ts`：三个 settings 文件的路径（含 `CLAUDE_CONFIG_DIR`）；只报值和传入不同、非空的上游变量，按文件顺序；缺失、损坏、没有 `env`、`env` 不是对象的文件跳过；提示只有文件和变量名，家目录写成 `~`；用等待 stdin 的假 `claude`：插件提供上游时提示一次，同一 dsh 会话再启动进程不重复，别的会话照样提示，插件没提供上游时不提示（测试把 `CLAUDE_CONFIG_DIR` 指到临时目录，不读开发者自己的 `~/.claude`）。
@@ -373,7 +380,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - `tests/settings.test.ts`、`tests/interactions.test.ts`、`tests/todos.test.ts`、`tests/catalog.test.ts`：生效设置与配置默认（含 `fast`）、设置变更的合并、Codex 目录的 fast 档与每轮的 `serviceTier`、Claude 目录、关闭卡片、计划审阅、Codex 审批选项、任务清单映射、提前学到的上下文窗口、原生的 `compact` 不进 `/` 菜单但仍能解析、同名技能保留自己的行。
 - `tests/native-command.test.ts`：哪些消息算 `/native`（一行纯文字、人打的；带附件、多行、别的来源都不算）；显示、列出、换模型（带或不带等级）、换等级、换模式；大小写；未知模型、模型没有的等级、未知子命令的报错；没有目录时原样交给 `select`；`next-turn` 与被拒；不带值的写法各自发出的卡片（标签、说明、当前值、选中后对应的那一行），`status`、带值的写法和读不到目录时不发。`tests/offers.test.ts`：卡片问一个问题，选中后执行对应的那一行；不是选项的答案不执行；同一会话的新卡片撤回前一张，别的会话不受影响；超时和插件卸载时撤回；agent 已被换掉时丢弃；关掉、没有客户端时不记日志，其他失败记日志。`tests/agent.test.ts` 里四个场景：单独一条 `/native` 不打开原生会话，回复是这一轮的正文；和普通输入一起到达时回复排在原生回答前面；插话进来的等当前轮结束后单独一轮，从不发给原生；处理函数抛错时仍然回复。
 - 临时 `DSH_HOME` 的接口验收（`/native`，`agentLayer` 打开，dsh 0.2.3-alpha.3，Claude Code 2.1.332，直接调 HTTP 上的 Remote 接口，TungLamC/dotfiles#107）：Claude Code 预设的会话里 `commands/list` 有 `native`，普通会话没有。经 `commands/execute`：显示、列出模型、换模型带等级、换等级、换模式、未知模型、模型没有的等级、未知子命令，结果和 `nativeHarness/view` 的设置对得上，原生会话没有被打开。经 `session/prompt` 当消息发：约 1 秒回复，回复是这一轮的正文，原生会话没有被打开；切到 fable 后发真实问题，回答正常，`modelSelection` 记的是 fable；原生会话开着时换等级，下一轮正常；`/native` 后紧跟一条真实问题，各自成一轮；长任务运行中先后以 steer 和 queue 发两条 `/native`，都等任务结束，在同一轮里回复，没有发给原生；重启宿主后会话读得回，`/native` 可用，原生会话续接上之前的上下文。没验收的：Codex 和 Antigravity 会话、dsh 0.2.2-rc.5，以及 IM 机器人和手机端这些客户端本身。
-- `tests/permissions.test.ts`、`tests/preset.test.ts`：档位与原生模式的两个方向（只有免审批模式对应 `danger-full-access`，同名时档位名优先，Antigravity 没有免审批模式）；镜像只在档位不同时写，`auto` 和 `custom` 让位，部署没有目标档位时保持原样；命令不带参数、档位名、原生 id、`next-turn`、未知模式各自的结果，只有不带参数时发卡片。预设入口接安装版 `dsh-commands`：它的 `/permission` 只对作用域内的 agent 遮住全局命令，`/native`、`/compact` 只在作用域内存在，处理函数拿到 agent、harness 和原始参数，作用域销毁后全局命令恢复。组合根里的接线（`prepare`、`select`、`saveMode` 三个触发点）没有单元测试，见下一条。
+- `tests/permissions.test.ts`、`tests/preset.test.ts`：档位与原生模式的两个方向（只有免审批模式对应 `danger-full-access`，同名时档位名优先，Antigravity 的免审批模式是 Adapter 自己的 `skip-permissions`）；镜像只在档位不同时写，`auto` 和 `custom` 让位，部署没有目标档位时保持原样；命令不带参数、档位名、原生 id、`next-turn`、未知模式各自的结果，只有不带参数时发卡片。预设入口接安装版 `dsh-commands`：它的 `/permission` 只对作用域内的 agent 遮住全局命令，`/native`、`/compact` 只在作用域内存在，处理函数拿到 agent、harness 和原始参数，作用域销毁后全局命令恢复。组合根里的接线（`prepare`、`select`、`saveMode` 三个触发点）没有单元测试，见下一条。
 - 临时 `DSH_HOME` 的接口验收（选择卡片和 `/compact`，dsh 0.2.3-alpha.4，Claude Code，直接调 HTTP 上的 Remote 接口；profile 里另挂一个测试插件监听 `user-questions/request`，代替客户端记下问题并作答，TungLamC/dotfiles#107）：原生会话的 `commands/list` 有不带 `definitionId` 的 `compact`，普通会话仍是 dsh 自己的。`/native status` 不发卡片；`/native` 约 0.4 秒返回文字，同时会话被问到要改哪一项，答 `model` 后发出模型卡片（当前模型有标注），答 `fable` 后会话里多出一轮：用户消息 `/native model fable`、`model/selection`、回复 `model fable · …`，原生会话没有被打开，`nativeHarness/view` 的模型是 fable。`/native model` 之后紧接 `/permission`：前一张卡片被撤回，后一张列出模式，答 `plan` 后模式是 plan。`/native effort` 的卡片答 `high` 后等级是 high。跑过一轮真实对话后执行 `/compact`：约 1 秒返回，会话里多出一轮（用户消息 `/compact`，回复「上下文已压缩」），Claude 的原生记录里出现压缩边界；`nativeHarness/commands` 不再列 `compact`。没验收的：卡片在各客户端上的显示和作答（网页、手机端、IM 机器人）、Codex 和 Antigravity 会话、隐藏 provider 路径、卡片超时和被关掉（只有单元测试）。
 - 临时 `DSH_HOME` 的接口验收（权限命令，`agentLayer` 打开，dsh 0.2.3-alpha.3，直接调 HTTP 上的 Remote 接口，TungLamC/dotfiles#107）：Claude Code 预设的会话里 `commands/list` 给出本插件的 `/permission`（提示 `<mode>`，没有 `definitionId`），普通会话仍是 dsh 自己的。经 `commands/execute`：不带参数、`danger-full-access`、`plan`、`workspace-write`、`auto`、未知模式，返回的文字、`nativeHarness/view` 的模式和 `permissions` 投影的 `currentValue` 都对得上。`nativeHarness/select` 切到 `bypassPermissions`、`acceptEdits` 时档位跟着变。先用 `permissionPresets/set` 把档位改成 `danger-full-access` 再发一条消息：打开原生会话时改回 `workspace-write`，这一轮正常回复。没验收的：harness 自己切换模式这个触发点、Codex 和 Antigravity 会话、dsh 0.2.2-rc.5、隐藏 provider 路径，以及手机端和 IM 机器人这些客户端本身。
 - `tests/bypass.test.ts`：`bypassRefused` 只在 root 且环境里没有沙箱标记时为真；用一个记录启动参数、应答 `set_permission_mode` 的假 `claude`，确认 `default` 模式的进程带 `--allow-dangerously-skip-permissions` 和 `--permission-mode=default` 启动，轮次还开着时切到 `bypassPermissions` 返回 `applied`，请求发给了同一个进程。

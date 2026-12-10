@@ -36,7 +36,7 @@
 
     | dsh 档位 | Claude Code | Codex | Antigravity |
     | --- | --- | --- | --- |
-    | `danger-full-access` | 跳过权限检查 | 完全访问 | 没有对应的模式 |
+    | `danger-full-access` | 跳过权限检查 | 完全访问 | 跳过权限检查 |
     | `auto` | 自动 | 自动审核 | 自动 |
     | `workspace-write` | 询问 | 请求批准 | 询问 |
 
@@ -109,6 +109,12 @@
 - **登录与条款**：用 agy 自己的登录方式（Google 账号、Gemini Enterprise、Gemini API key 都可以），先在终端运行一次 `agy` 登录；没登录时会话报错并提示这一步。用个人订阅时只用于本人的交互式开发：Google 在论坛里答复 T3 Code 的条款问题时，认可的是"单人交互、官方 ACP 程序、原生登录"这种用法，同时说明包装 `agy -p`、转发或提取 OAuth token、多账号轮换会被封号。插件不走 `agy -p`。
 - **模型与推理等级**：模型菜单列出 agy 的模型系列（账号可用的 Gemini、Claude、GPT-OSS 等），右栏是 agy 的思考等级。会话中途切换立即生效，不重启进程。
 - **权限**：询问、自动接受编辑、自动、计划，对应 agy 的 `default`、`accept-edits`、`auto`、`plan`。agy 自己切换的模式会同步到按钮上。
+- **跳过权限检查**（`skip-permissions`）：这个模式是插件加的，agy 自己没有。agy 只能在启动时用 `--dangerously-skip-permissions` 跳过审批，运行中切不了。
+  - 做法：agy 留在 `default`，它每次来问能不能执行，插件直接答"允许本次"，不弹审批。工具卡片照常显示。
+  - 切进切出都立即生效，不重启进程，后台任务不受影响。
+  - 仍然交给你的：agy 的提问、切换模式的请求、没有"允许本次"选项的请求。计划模式下 agy 用正文请你批准计划，照常等你回复。
+  - agy 自己切到别的模式（比如 `/plan`）时，会话就离开这个模式，之后要再手动切回来。
+  - 和 agy 的启动参数不完全一样：凡是 agy 用审批请求来问的都会放行；agy 不问、直接拒绝的操作不受影响。
 - **命令与技能**：`/` 菜单里的"Antigravity · 命令"是 agy 推送的命令清单，包括 `/goal`、`/plan`、`/compact` 等内置命令和 agy 读得到的技能。选中后按 `/名称 参数` 发给 agy，由 agy 自己执行。agy 不读 `~/.agents/skills`，那里的技能要在 `~/.gemini/config/skills.json` 里登记才会出现，比如 `{"entries": [{"path": "/home/<用户>/.agents/skills"}]}`。路径要写绝对路径，agy 不展开 `~`，写了会在它的日志里报错并跳过。
 - **审批与提问**：agy 的审批走 dsh 审批面板。agy 另外给出"本会话内允许"之类的选项时，改用提问卡片，列出 agy 的原文。agy 的原生提问走提问卡片；关掉卡片或写了选项以外的答案，对 agy 来说是取消。
 - **插话与停止**：没有插话。运行中发的消息排队，本轮结束（包括停止）后合成下一轮发出。停止按钮发 ACP 的取消，进程不重启；agy 会连带停掉这个会话的子代理和后台任务。
@@ -149,7 +155,7 @@ dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#<tag>&path:/nati
     agentLayer: true           # 原生会话由插件自己的 Agent 驱动；false 回到隐藏 provider 的旧路径，见下文
 ```
 
-模型 id 用 harness 自己的名字（Claude 的别名如 `opus`、`sonnet`，Codex 的模型名，Antigravity 的模型系列如 `gemini-4-neon`、`gemini-3.8-flash`、`claude-opus-5-5`），权限模式 id 是：Claude 的 `default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`，Codex 的 `read-only`、`auto`（请求批准）、`auto-review`、`full-access`，Antigravity 的 `default`、`accept-edits`、`auto`、`plan`。Antigravity 的推理等级是 agy 的思考等级（`low`、`medium`、`high`、`xhigh`，按模型而定）。推理等级不在所选模型支持的范围内时，改用该模型自己的默认等级。`defaults.codex.fast` 只对提供 fast 档的模型起作用。
+模型 id 用 harness 自己的名字（Claude 的别名如 `opus`、`sonnet`，Codex 的模型名，Antigravity 的模型系列如 `gemini-4-neon`、`gemini-3.8-flash`、`claude-opus-5-5`），权限模式 id 是：Claude 的 `default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`，Codex 的 `read-only`、`auto`（请求批准）、`auto-review`、`full-access`，Antigravity 的 `default`、`accept-edits`、`auto`、`plan`、`skip-permissions`（插件加的模式，见上文）。Antigravity 的推理等级是 agy 的思考等级（`low`、`medium`、`high`、`xhigh`，按模型而定）。推理等级不在所选模型支持的范围内时，改用该模型自己的默认等级。`defaults.codex.fast` 只对提供 fast 档的模型起作用。
 
 `agentLayer` 默认打开：原生预设的会话由插件实现的 dsh Agent 直接驱动原生 harness（设计见 [docs/design.md](docs/design.md) 3.7）。设成 `false` 时，它们借 dsh 循环和一个隐藏的模型 provider 运行，是早先的路径。两条路径写出的会话互相兼容，开关可以随时切回来，已有会话在另一条路径上照样续接。
 

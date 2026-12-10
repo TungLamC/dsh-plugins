@@ -16,6 +16,9 @@
  *   still running when a turn completes (agy keeps a daemon such as a dev
  *   server running past its prompt) is listed by `tasks()` until agy reports
  *   it ended; none can be stopped alone, so they are not `stoppable`.
+ * - The `skip-permissions` mode is the Adapter's, not agy's (see
+ *   `SKIP_PERMISSIONS`): the one place the Adapter decides an approval of a
+ *   tool that is agy's own.
  */
 import type {
   AvailableCommand,
@@ -67,6 +70,23 @@ const SETTLED_LIMIT = 2_048
 type Setting = 'model' | 'effort' | 'mode'
 /** ACP config option categories; agy names its options the same, which is the fallback when no category is given. */
 const CATEGORY: Record<Setting, string> = { model: 'model', effort: 'thought_level', mode: 'mode' }
+
+/**
+ * agy runs tools without asking only when started with
+ * `--dangerously-skip-permissions`; none of its modes does, and switching by
+ * restart would end its background work. In this mode agy stays in
+ * `SKIP_BASE` and the Adapter allows each approval agy asks for, so it
+ * switches on and off at once.
+ */
+const SKIP_PERMISSIONS: ModeOption = {
+  id: 'skip-permissions',
+  name: 'Skip permissions',
+  description: 'Allow every tool call without asking.',
+  risky: true,
+}
+const SKIP_BASE = 'default'
+/** The agy mode a session's mode runs on. */
+const agyMode = (mode: string): string => (mode === SKIP_PERMISSIONS.id ? SKIP_BASE : mode)
 
 function optionOf(options: readonly SessionConfigOption[], setting: Setting): SessionConfigOption | undefined {
   const category = CATEGORY[setting]
@@ -189,6 +209,7 @@ export class AntigravityHarness implements Harness {
         name: mode.name,
         ...(mode.description ? { description: mode.description } : {}),
       }))
+      if (modes.some((mode) => mode.id === SKIP_BASE)) modes.push(SKIP_PERMISSIONS)
       const listed = await Promise.race([commands, sleep(COMMANDS_WAIT_MS).then(() => [] as AvailableCommand[])])
       return {
         models,
@@ -425,7 +446,8 @@ class AntigravitySession implements NativeSession {
   }
 
   /** Select one setting in agy. A level the model does not offer is left to agy, like a model without levels. */
-  private async configure(link: AcpLink, sessionId: string, setting: Setting, value: string): Promise<void> {
+  private async configure(link: AcpLink, sessionId: string, setting: Setting, picked: string): Promise<void> {
+    const value = setting === 'mode' ? agyMode(picked) : picked
     const option = optionOf(this.options, setting)
     if (!option || option.type !== 'select') {
       if (setting === 'effort') return
@@ -571,9 +593,10 @@ class AntigravitySession implements NativeSession {
     this.quiet.unref()
   }
 
-  /** A mode agy switched to by itself (e.g. leaving plan mode); not one dsh has or is asking for. */
+  /** A mode agy switched to by itself (e.g. leaving plan mode); not the one dsh's mode runs on or is asking for. */
   private adoptMode(mode: string | undefined): void {
-    if (!mode || mode === this.settings.mode || mode === this.pending?.mode) return
+    const runsOn = (settings: HarnessSettings | undefined) => (settings?.mode ? agyMode(settings.mode) : undefined)
+    if (!mode || mode === runsOn(this.settings) || mode === runsOn(this.pending)) return
     this.settings = { ...this.settings, mode }
     this.events.push({ type: 'mode', mode })
   }
@@ -593,7 +616,10 @@ class AntigravitySession implements NativeSession {
       const tool = turn.mapper.toolOf(request.toolCall.toolCallId)
       const activity = turn.mapper.activityOf(request.toolCall.toolCallId)
       // A host tool: whether the call needs the user is the host's decision (types.ts, invariant 12).
-      const allowed = activity && hostToolNames(this.ports.tools).has(activity.name) ? allowOnce(request) : undefined
+      const host = activity !== undefined && hostToolNames(this.ports.tools).has(activity.name)
+      // Skip permissions: what agy asks about is allowed; leaving or entering a mode stays with the user.
+      const skipped = this.settings.mode === SKIP_PERMISSIONS.id && tool?.kind !== 'switch_mode'
+      const allowed = host || skipped ? allowOnce(request) : undefined
       if (allowed) return allowed
       const offer = approvalOf(request, activity?.title ?? 'Tool', tool?.title ?? activity?.summary ?? '')
       return offer.decide(await this.ports.interactions.approve(offer.request, combined))

@@ -13,6 +13,7 @@ test('only the no-prompt mode of a harness stands for full access', () => {
   // Another harness's id is just an unknown mode here.
   assert.equal(presetOfMode('codex', 'bypassPermissions'), 'workspace-write')
   assert.equal(presetOfMode('antigravity', 'anything'), 'workspace-write')
+  assert.equal(presetOfMode('antigravity', 'skip-permissions'), 'danger-full-access')
 })
 
 test('a dsh preset name picks the nearest native mode', () => {
@@ -29,15 +30,14 @@ test("dsh's Auto wins over Codex's own auto, and other arguments are native ids 
   assert.equal(modeOfArgument('claude-code', 'plan'), 'plan')
 })
 
-test('Antigravity has no no-prompt mode to map full access to', () => {
+test("Antigravity's full access is the Adapter's own skip-permissions mode", () => {
   assert.equal(modeOfArgument('antigravity', 'workspace-write'), 'default')
   assert.equal(modeOfArgument('antigravity', 'auto'), 'auto')
-  // Left as it is, so the harness's own catalog rejects it and the error lists what is offered.
-  assert.equal(modeOfArgument('antigravity', 'danger-full-access'), 'danger-full-access')
+  assert.equal(modeOfArgument('antigravity', 'danger-full-access'), 'skip-permissions')
 })
 
 test('every mapped preset comes back as itself or the workspace preset', () => {
-  for (const harness of ['claude-code', 'codex'] as HarnessId[]) {
+  for (const harness of ['claude-code', 'codex', 'antigravity'] as HarnessId[]) {
     assert.equal(presetOfMode(harness, modeOfArgument(harness, 'danger-full-access')), 'danger-full-access')
     assert.equal(presetOfMode(harness, modeOfArgument(harness, 'workspace-write')), 'workspace-write')
     assert.equal(presetOfMode(harness, modeOfArgument(harness, 'auto')), 'workspace-write')

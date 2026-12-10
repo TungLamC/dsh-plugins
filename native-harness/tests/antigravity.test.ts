@@ -271,7 +271,9 @@ test('the catalog lists model families with their levels, the modes and the comm
   )
   assert.equal(catalog.defaultModel, 'neon')
   assert.ok(catalog.models.every((model) => model.image))
-  assert.deepEqual(catalog.modes.map((mode) => mode.id), MODES)
+  // agy's modes, then the Adapter's own.
+  assert.deepEqual(catalog.modes.map((mode) => mode.id), [...MODES, 'skip-permissions'])
+  assert.deepEqual(catalog.modes.filter((mode) => mode.risky).map((mode) => mode.id), ['skip-permissions'])
   assert.deepEqual(catalog.commands, [
     { name: 'plan', description: 'Plan carefully', kind: 'command' },
     { name: 'goal', description: 'Run until done', kind: 'command', argumentHint: 'objective' },
@@ -483,6 +485,102 @@ test('an approval shows the tool first and maps agy options by kind', async () =
   const order = types(events)
   assert.ok(order.indexOf('tool-start') < order.indexOf('call-end'))
   assert.equal(events.filter((event) => event.type === 'tool-start').length, 2)
+  await close()
+})
+
+const ALLOW_OR_DENY = [
+  { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+  { optionId: 'no', name: 'Deny', kind: 'reject_once' },
+]
+const picked = (answer: RequestPermissionResponse) => (answer.outcome.outcome === 'selected' ? answer.outcome.optionId : 'cancelled')
+const modeRequests = (agy: FakeAgy) =>
+  agy.calls.filter((call) => call.method === 'session/set_config_option' && call.params.configId === 'mode').map((call) => call.params.value)
+
+test('in skip-permissions agy stays in default and what it asks about is allowed without a card', async () => {
+  const { agy, asked, open, close } = setup()
+  const answers: RequestPermissionResponse[] = []
+  agy.script = async (run) => {
+    // agy reporting the mode it runs on is not agy leaving the mode.
+    await run.update({ sessionUpdate: 'current_mode_update', currentModeId: 'default' })
+    await run.update({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'rm x', kind: 'execute', status: 'pending' })
+    answers.push(await run.permission('c1', ALLOW_OR_DENY))
+    // A subagent's call: the same session, unknown until its approval.
+    answers.push(await run.permission('sub-1:c2', ALLOW_OR_DENY, 'touch y'))
+    return { stopReason: 'end_turn' }
+  }
+  const session = await open({ settings: { mode: 'skip-permissions' } })
+  await session.send(input('u1', 'clean'), 'turn')
+  const events = await until(session, turnEnd)
+  assert.deepEqual(answers.map(picked), ['yes', 'yes'])
+  assert.equal(asked.approvals.length, 0)
+  // The tools show as ever, and agy never hears of the mode.
+  assert.equal(events.filter((event) => event.type === 'tool-start').length, 2)
+  assert.ok(!events.some((event) => event.type === 'mode'))
+  assert.equal(agy.sessions.get('s1')!.mode, 'default')
+  assert.deepEqual(modeRequests(agy), [])
+  await close()
+})
+
+test('skip-permissions leaves to the user a question, a mode switch and anything that is not one plain approval', async () => {
+  const { agy, asked, open, close } = setup()
+  const answers: RequestPermissionResponse[] = []
+  const always = { optionId: 'always', name: 'Always allow rm', kind: 'allow_always' }
+  agy.script = async (run) => {
+    answers.push(await run.permission('interaction_1', [{ optionId: 'a', name: 'Postgres', kind: 'allow_once' }, { optionId: 'b', name: 'SQLite', kind: 'allow_once' }], 'Which database?'))
+    await run.update({ sessionUpdate: 'tool_call', toolCallId: 'm1', title: 'Leave plan mode', kind: 'switch_mode', status: 'pending' })
+    answers.push(await run.permission('m1', ALLOW_OR_DENY))
+    // Answers agy did not mark as a question.
+    answers.push(await run.permission('c3', [{ optionId: 'a', name: 'Red', kind: 'allow_once' }, { optionId: 'b', name: 'Blue', kind: 'allow_once' }], 'Which color?'))
+    // No way to allow just this call.
+    answers.push(await run.permission('c4', [always, ALLOW_OR_DENY[1]!], 'rm z'))
+    return { stopReason: 'end_turn' }
+  }
+  asked.answer = async () => ({ answers: [{ id: 'interaction_1', selected: ['SQLite'] }] })
+  asked.decide = async () => ({ kind: 'deny' })
+  const session = await open({ settings: { mode: 'skip-permissions' } })
+  await session.send(input('u1', 'go'), 'turn')
+  await until(session, turnEnd)
+  assert.equal(asked.questions.length, 1)
+  assert.deepEqual(asked.approvals.map((request) => request.tool), ['m1', 'c3', 'c4'])
+  assert.deepEqual(answers.map(picked), ['b', 'no', 'cancelled', 'no'])
+  await close()
+})
+
+test('skip-permissions switches on and off at once; a mode agy switches to by itself ends it', async () => {
+  const { agy, asked, open, close } = setup()
+  const answers: RequestPermissionResponse[] = []
+  let call = 0
+  agy.script = async (run) => {
+    answers.push(await run.permission(`c${++call}`, ALLOW_OR_DENY, 'rm x'))
+    return { stopReason: 'end_turn' }
+  }
+  const session = await open({ settings: { mode: 'default' } })
+  const turn = async (id: string) => {
+    await session.send(input(id, 'go'), 'turn')
+    return until(session, turnEnd)
+  }
+  await turn('u1')
+  assert.equal(asked.approvals.length, 1)
+  assert.deepEqual(await session.apply({ mode: 'skip-permissions' }), { status: 'applied' })
+  await turn('u2')
+  assert.equal(asked.approvals.length, 1)
+  assert.deepEqual(await session.apply({ mode: 'default' }), { status: 'applied' })
+  await turn('u3')
+  assert.equal(asked.approvals.length, 2)
+  // agy was in `default` all along: nothing to tell it.
+  assert.deepEqual(modeRequests(agy), [])
+  // From another mode, agy moves to the one skip-permissions runs on.
+  await session.apply({ mode: 'plan' })
+  await session.apply({ mode: 'skip-permissions' })
+  assert.deepEqual(modeRequests(agy), ['plan', 'default'])
+  agy.script = async (run) => {
+    await run.update({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' })
+    answers.push(await run.permission(`c${++call}`, ALLOW_OR_DENY, 'rm x'))
+    return { stopReason: 'end_turn' }
+  }
+  const events = await turn('u4')
+  assert.deepEqual(events.filter((event) => event.type === 'mode'), [{ type: 'mode', mode: 'plan' }])
+  assert.equal(asked.approvals.length, 3)
   await close()
 })
 

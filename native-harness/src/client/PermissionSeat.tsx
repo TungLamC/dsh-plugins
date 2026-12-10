@@ -47,6 +47,7 @@ const GLYPHS: Record<string, JSX.Element> = {
   'danger-full-access': <PermissionIconFullAccessRegular />,
   'full-access': <PermissionIconFullAccessRegular />,
   bypassPermissions: <PermissionIconFullAccessRegular />,
+  'skip-permissions': <PermissionIconFullAccessRegular />,
 }
 
 export function PermissionSeat(props: SeatProps) {

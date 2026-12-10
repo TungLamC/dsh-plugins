@@ -12,6 +12,22 @@ const CLOSE_WAIT_MS = 3_000;
 const SETTLED_LIMIT = 2_048;
 /** ACP config option categories; agy names its options the same, which is the fallback when no category is given. */
 const CATEGORY = { model: 'model', effort: 'thought_level', mode: 'mode' };
+/**
+ * agy runs tools without asking only when started with
+ * `--dangerously-skip-permissions`; none of its modes does, and switching by
+ * restart would end its background work. In this mode agy stays in
+ * `SKIP_BASE` and the Adapter allows each approval agy asks for, so it
+ * switches on and off at once.
+ */
+const SKIP_PERMISSIONS = {
+    id: 'skip-permissions',
+    name: 'Skip permissions',
+    description: 'Allow every tool call without asking.',
+    risky: true,
+};
+const SKIP_BASE = 'default';
+/** The agy mode a session's mode runs on. */
+const agyMode = (mode) => (mode === SKIP_PERMISSIONS.id ? SKIP_BASE : mode);
 function optionOf(options, setting) {
     const category = CATEGORY[setting];
     return options.find((option) => option.category === category) ?? options.find((option) => option.id === category);
@@ -130,6 +146,8 @@ export class AntigravityHarness {
                 name: mode.name,
                 ...(mode.description ? { description: mode.description } : {}),
             }));
+            if (modes.some((mode) => mode.id === SKIP_BASE))
+                modes.push(SKIP_PERMISSIONS);
             const listed = await Promise.race([commands, sleep(COMMANDS_WAIT_MS).then(() => [])]);
             return {
                 models,
@@ -359,7 +377,8 @@ class AntigravitySession {
         return sessionId;
     }
     /** Select one setting in agy. A level the model does not offer is left to agy, like a model without levels. */
-    async configure(link, sessionId, setting, value) {
+    async configure(link, sessionId, setting, picked) {
+        const value = setting === 'mode' ? agyMode(picked) : picked;
         const option = optionOf(this.options, setting);
         if (!option || option.type !== 'select') {
             if (setting === 'effort')
@@ -505,9 +524,10 @@ class AntigravitySession {
         }, this.config.nativeQuietMs ?? NATIVE_QUIET_MS);
         this.quiet.unref();
     }
-    /** A mode agy switched to by itself (e.g. leaving plan mode); not one dsh has or is asking for. */
+    /** A mode agy switched to by itself (e.g. leaving plan mode); not the one dsh's mode runs on or is asking for. */
     adoptMode(mode) {
-        if (!mode || mode === this.settings.mode || mode === this.pending?.mode)
+        const runsOn = (settings) => (settings?.mode ? agyMode(settings.mode) : undefined);
+        if (!mode || mode === runsOn(this.settings) || mode === runsOn(this.pending))
             return;
         this.settings = { ...this.settings, mode };
         this.events.push({ type: 'mode', mode });
@@ -530,7 +550,10 @@ class AntigravitySession {
             const tool = turn.mapper.toolOf(request.toolCall.toolCallId);
             const activity = turn.mapper.activityOf(request.toolCall.toolCallId);
             // A host tool: whether the call needs the user is the host's decision (types.ts, invariant 12).
-            const allowed = activity && hostToolNames(this.ports.tools).has(activity.name) ? allowOnce(request) : undefined;
+            const host = activity !== undefined && hostToolNames(this.ports.tools).has(activity.name);
+            // Skip permissions: what agy asks about is allowed; leaving or entering a mode stays with the user.
+            const skipped = this.settings.mode === SKIP_PERMISSIONS.id && tool?.kind !== 'switch_mode';
+            const allowed = host || skipped ? allowOnce(request) : undefined;
             if (allowed)
                 return allowed;
             const offer = approvalOf(request, activity?.title ?? 'Tool', tool?.title ?? activity?.summary ?? '');

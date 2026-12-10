@@ -163,4 +163,5 @@ test('Antigravity runs a host tool without its own card, and still asks about ev
     ({ sessionId: 's', toolCall: { toolCallId: 'call_1' }, options: kinds.map((kind, index) => ({ optionId: `o${index}`, name: kind, kind })) }) as never
   assert.deepEqual(allowOnce(request(['reject_once', 'allow_once', 'allow_always'])), { outcome: { outcome: 'selected', optionId: 'o1' } })
   assert.equal(allowOnce(request(['allow_always', 'reject_once'])), undefined, 'without an allow-once option the user decides')
+  assert.equal(allowOnce(request(['allow_once', 'allow_once'])), undefined, 'several are answers to pick from, not one approval')
 })

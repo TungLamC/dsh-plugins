@@ -10,11 +10,11 @@ import type { HarnessId, ModeOption, SelectOutcome } from '../shared/types.ts'
 const FULL_ACCESS = 'danger-full-access'
 const WORKSPACE = 'workspace-write'
 
-/** dsh preset → native mode. Antigravity has no no-prompt mode, and its `auto` already carries dsh's name. */
+/** dsh preset → native mode. Antigravity's no-prompt mode is the Adapter's own, and its `auto` already carries dsh's name. */
 const MODE_OF_PRESET: Readonly<Record<HarnessId, Readonly<Record<string, string>>>> = {
   'claude-code': { [FULL_ACCESS]: 'bypassPermissions', auto: 'auto', [WORKSPACE]: 'default' },
   codex: { [FULL_ACCESS]: 'full-access', auto: 'auto-review', [WORKSPACE]: 'auto' },
-  antigravity: { [WORKSPACE]: 'default' },
+  antigravity: { [FULL_ACCESS]: 'skip-permissions', [WORKSPACE]: 'default' },
 }
 
 /**

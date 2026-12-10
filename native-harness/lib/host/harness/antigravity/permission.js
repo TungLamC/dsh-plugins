@@ -69,8 +69,12 @@ export { CANCELLED };
 export function hostToolNames(tools) {
     return new Set(tools?.servers.flatMap((server) => server.tools.map((tool) => `mcp_${server.name}_${tool.name}`)) ?? []);
 }
-/** Allow this one call, when agy offers that. */
+/**
+ * Allow this one call without asking the user, when agy offers exactly that.
+ * Several `allow_once` options are the answers of a question `isQuestion` did
+ * not recognize, so the user picks.
+ */
 export function allowOnce(request) {
-    const once = request.options.find((option) => option.kind === 'allow_once');
-    return once ? selected(once) : undefined;
+    const once = request.options.filter((option) => option.kind === 'allow_once');
+    return once.length === 1 ? selected(once[0]) : undefined;
 }

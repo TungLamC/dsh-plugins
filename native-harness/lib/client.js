@@ -475,6 +475,7 @@ const en = {
 	"mode_antigravity_accept-edits": "Accept edits",
 	mode_antigravity_auto: "Auto",
 	mode_antigravity_plan: "Plan",
+	"mode_antigravity_skip-permissions": "Skip permissions",
 	"preset_read-only": "Read Only",
 	"preset_workspace-write": "Workspace Write",
 	"preset_danger-full-access": "Full access",
@@ -602,6 +603,7 @@ const zh = {
 	"mode_antigravity_accept-edits": "自动接受编辑",
 	mode_antigravity_auto: "自动",
 	mode_antigravity_plan: "计划",
+	"mode_antigravity_skip-permissions": "跳过权限检查",
 	"preset_read-only": "仅可查看",
 	"preset_workspace-write": "工作区内修改",
 	"preset_danger-full-access": "完全权限",
@@ -1865,7 +1867,8 @@ const GLYPHS = {
 	"auto-review": /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.PermissionIconAutoReviewRegular, {}),
 	"danger-full-access": /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.PermissionIconFullAccessRegular, {}),
 	"full-access": /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.PermissionIconFullAccessRegular, {}),
-	bypassPermissions: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.PermissionIconFullAccessRegular, {})
+	bypassPermissions: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.PermissionIconFullAccessRegular, {}),
+	"skip-permissions": /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.PermissionIconFullAccessRegular, {})
 };
 function PermissionSeat(props) {
 	const harness = harnessOfPreset(props.useProjection("agentPreset"));
