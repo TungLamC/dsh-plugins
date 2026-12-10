@@ -34,8 +34,9 @@ export function mirrorPreset(harness, mode, presets, log) {
     }
 }
 /**
- * `/permission` in a native session. No argument reports the mode; a dsh preset name or a
- * native mode id switches to it, without the confirmation the composer asks for risky modes.
+ * `/permission` in a native session. No argument reports the mode and offers the modes as a
+ * card; a dsh preset name or a native mode id switches to it, without the confirmation the
+ * composer asks for risky modes.
  */
 export async function permissionCommand(argument, deps) {
     const input = argument.trim();
@@ -45,6 +46,7 @@ export async function permissionCommand(argument, deps) {
     };
     if (!input) {
         const { mode } = await deps.state();
+        deps.offer?.();
         return { kind: 'success', text: `mode ${mode ?? 'unknown'}${await available()} / 当前权限模式 ${mode ?? '未知'}` };
     }
     const mode = modeOfArgument(deps.harness, input);

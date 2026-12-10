@@ -7,7 +7,7 @@ import Commands, { type CommandInvocation } from '@deepseek-ai/dsh-commands'
 import * as Preset from '../src/host/preset.ts'
 import { agentWorld, settle } from './agent-support.ts'
 
-test("the preset entry's /permission shadows dsh's own, and its /native exists, for the preset's agents only", async () => {
+test("the preset entry's /permission shadows dsh's own, and its /native and /compact exist, for the preset's agents only", async () => {
   const world = await agentWorld()
   const { ctx, agent } = world
   const calls: unknown[][] = []
@@ -27,6 +27,10 @@ test("the preset entry's /permission shadows dsh's own, and its /native exists, 
     async native(target: Agent, harness: string, argument: string) {
       calls.push(['native', target, harness, argument])
       return { kind: 'success' as const, text: 'model fable' }
+    }
+    async compact(target: Agent, harness: string, instructions: string) {
+      calls.push(['compact', target, harness, instructions])
+      return { kind: 'success' as const, text: 'compacting' }
     }
   }
   await ctx.plugin(Commands)
@@ -59,8 +63,16 @@ test("the preset entry's /permission shadows dsh's own, and its /native exists, 
   assert.deepEqual(await native!.handler({ ...invocation, rawInput: ' model fable' }), { kind: 'success', text: 'model fable' })
   assert.deepEqual(calls.at(-1), ['native', agent, 'codex', ' model fable'])
 
+  // `/compact` too: dsh's own is not mounted for a native preset, and generic clients send the name.
+  assert.equal(ctx.commands.find(other, 'compact'), undefined)
+  const compact = ctx.commands.find(agent, 'compact')
+  assert.equal(compact?.input, undefined)
+  assert.deepEqual(await compact!.handler({ ...invocation, rawInput: ' keep the API notes' }), { kind: 'success', text: 'compacting' })
+  assert.deepEqual(calls.at(-1), ['compact', agent, 'codex', ' keep the API notes'])
+
   await world.close()
   // The commands leave with the scope.
   assert.equal(ctx.commands.find(agent, 'permission')?.description, "dsh's own")
   assert.equal(ctx.commands.find(agent, 'native'), undefined)
+  assert.equal(ctx.commands.find(agent, 'compact'), undefined)
 })

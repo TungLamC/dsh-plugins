@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { nativeArgument, nativeCommand, type NativeCommandDeps } from '../src/host/native-command.ts'
+import { namesValue, nativeArgument, nativeCommand, type Choices, type NativeCommandDeps } from '../src/host/native-command.ts'
 import type { HarnessSettings, ModelOption, SelectOutcome, SettingsChange } from '../src/shared/types.ts'
 
 const text = (value: string) => [{ type: 'text' as const, text: value }]
@@ -32,8 +32,9 @@ const models: ModelOption[] = [
 const modes = [{ id: 'default', name: 'Ask' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }]
 
 function world(settings: HarnessSettings = { model: 'opus', effort: 'xhigh', mode: 'auto' }, options: { catalog?: boolean; outcome?: (change: SettingsChange) => SelectOutcome } = {}) {
-  const state = { settings: { ...settings }, picked: [] as SettingsChange[] }
+  const state = { settings: { ...settings }, picked: [] as SettingsChange[], offered: [] as Choices[] }
   const deps: NativeCommandDeps = {
+    offer: (choices) => void state.offered.push(choices),
     harness: 'claude-code',
     view: async () => ({ settings: state.settings, ...(options.catalog === false ? {} : { models, modes }) }),
     select: async (change) => {
@@ -140,4 +141,75 @@ test('an unknown word is an error with the usage', async () => {
   assert.equal(result.kind, 'error')
   assert.match(result.text, /^Unknown \/native endpoint/)
   assert.match(result.text, /\/native model <id> \[effort\]/)
+})
+
+test('the bare command also offers which setting to change, and status does not', async () => {
+  const quiet = world()
+  await nativeCommand('status', quiet.deps)
+  assert.equal(quiet.state.offered.length, 0)
+  const { deps, state } = world()
+  await nativeCommand('', deps)
+  const [choices] = state.offered
+  assert.equal(choices!.header, 'Claude Code · Settings 设置')
+  assert.deepEqual(choices!.options, [
+    { label: 'model', description: 'Model 模型 · opus' },
+    { label: 'effort', description: 'Effort 推理等级 · xhigh' },
+    { label: 'mode', description: 'Mode 权限模式 · auto' },
+  ])
+  // A pick names the line that lists that setting, which offers its own choices.
+  assert.equal(choices!.argument('mode'), 'mode')
+  assert.equal(choices!.argument('fast'), undefined)
+  assert.equal(namesValue(choices!.argument('mode')!), false)
+  assert.deepEqual(state.picked, [])
+})
+
+test('a setting the session cannot change is not offered', async () => {
+  // The current model has no efforts.
+  const plain = world({ model: 'plain', mode: 'auto' })
+  await nativeCommand('', plain.deps)
+  assert.deepEqual(plain.state.offered[0]!.options.map((option) => option.label), ['model', 'mode'])
+  // No catalog: nothing to choose from.
+  const blind = world(undefined, { catalog: false })
+  for (const argument of ['', 'model', 'effort', 'mode']) await nativeCommand(argument, blind.deps)
+  assert.deepEqual(blind.state.offered, [])
+})
+
+test('a line that names no value offers the values, the current one marked', async () => {
+  const { deps, state } = world()
+  await nativeCommand('model', deps)
+  await nativeCommand('effort', deps)
+  await nativeCommand('mode', deps)
+  const [model, effort, mode] = state.offered
+  assert.equal(model!.header, 'Claude Code · Model 模型')
+  assert.deepEqual(model!.options, [
+    { label: 'opus', description: 'Opus 5 · current 当前' },
+    { label: 'fable', description: 'Fable 5.2' },
+    { label: 'plain' },
+  ])
+  assert.deepEqual(effort!.options, [
+    { label: 'high', description: 'High' },
+    { label: 'xhigh', description: 'Extra high · current 当前' },
+  ])
+  assert.deepEqual(mode!.options, [
+    { label: 'default', description: 'Ask' },
+    { label: 'auto', description: 'Auto · current 当前' },
+    { label: 'plan', description: 'Plan' },
+  ])
+  // A pick names the line that switches to it.
+  assert.equal(model!.argument('fable'), 'model fable')
+  assert.equal(effort!.argument('high'), 'effort high')
+  assert.equal(mode!.argument('plan'), 'mode plan')
+  assert.equal(model!.argument('Fable 5.2'), undefined)
+  assert.equal(namesValue('model fable'), true)
+  // The reply is the same list in text.
+  assert.deepEqual(state.picked, [])
+})
+
+test('a line that names a value offers nothing', async () => {
+  const { deps, state } = world()
+  await nativeCommand('model fable high', deps)
+  await nativeCommand('effort high', deps)
+  await nativeCommand('mode plan', deps)
+  assert.deepEqual(state.offered, [])
+  assert.equal(state.picked.length, 3)
 })

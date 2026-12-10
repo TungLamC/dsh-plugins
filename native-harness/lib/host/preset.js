@@ -1,5 +1,6 @@
 import Schema from '@deepseek-ai/schemastery';
 import { observationTool } from "./bridge/observation.js";
+import { COMPACT } from "./catalog.js";
 import { NATIVE_COMMAND } from "./native-command.js";
 export const name = 'native-harness-preset';
 export const inject = ['tools', 'nativeHarness'];
@@ -23,6 +24,12 @@ export function apply(ctx, config) {
             description: 'Show or switch the native model, reasoning effort and permission mode',
             input: { hint: 'model <id> [effort] | effort <id> | mode <id>' },
             handler: ({ agent, rawInput }) => scoped.nativeHarness.native(agent, config.harness, rawInput),
+        });
+        // dsh's own `/compact` is not mounted for a native preset; generic clients still send this name.
+        scoped.commands.register({
+            name: COMPACT,
+            description: 'Compact the conversation in the native harness',
+            handler: ({ agent, rawInput }) => scoped.nativeHarness.compact(agent, config.harness, rawInput),
         });
     });
 }

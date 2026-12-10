@@ -8,6 +8,12 @@ import type { Harness, HarnessCatalog } from './harness/types.ts'
 /** Names taken before a prompt reaches the harness: the client `/model` popup, Host commands of every session, and the plugin's own `/native`. */
 const RESERVED = new Set(['model', 'permission', 'export', 'feedback', 'native'])
 const FRESH_MS = 60_000
+/**
+ * The harness's own compaction. The preset entry registers a Host command of this name that asks
+ * for it, so the `/` menu lists that command and not the native row as well. A typed `/compact`
+ * still resolves to the native command.
+ */
+export const COMPACT = 'compact'
 
 interface Entry {
   at: number
@@ -60,7 +66,9 @@ export class Catalogs {
   /** Slash entries for the `/` menu; every token names exactly one native command. */
   async entries(harness: HarnessId, cwd: string, signal: AbortSignal): Promise<CommandEntry[]> {
     const catalog = await this.get(harness, cwd, signal)
-    return tokensOf(catalog.commands).map(({ token, command }) => ({
+    return tokensOf(catalog.commands)
+      .filter(({ token, command }) => !(token === COMPACT && command.kind === 'command'))
+      .map(({ token, command }) => ({
       token,
       name: command.name,
       description: command.description,

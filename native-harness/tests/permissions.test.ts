@@ -85,9 +85,10 @@ test('a deployment without the preset keeps what it has', () => {
 
 function command(harness: HarnessId, mode: string, outcome?: (mode: string) => SelectOutcome) {
   const picked: string[] = []
-  const state = { mode }
+  const state = { mode, offered: 0 }
   const deps: PermissionCommandDeps = {
     harness,
+    offer: () => void state.offered++,
     state: async () => ({ mode: state.mode, modes: claudeModes }),
     select: async (next) => {
       picked.push(next)
@@ -105,6 +106,15 @@ test('without an argument the command reports the mode and what is offered', asy
   assert.equal(result.kind, 'success')
   assert.match(result.text, /^mode auto \(available: default, acceptEdits, plan, auto, bypassPermissions\)/)
   assert.deepEqual(picked, [])
+})
+
+test('only the command without an argument offers the modes as a card', async () => {
+  const { deps, state } = command('claude-code', 'auto')
+  await permissionCommand('plan', deps)
+  await permissionCommand('no-such-mode', deps)
+  assert.equal(state.offered, 0)
+  await permissionCommand('', deps)
+  assert.equal(state.offered, 1)
 })
 
 test('a preset name from a generic client switches the native mode', async () => {

@@ -57,13 +57,16 @@ export interface PermissionCommandDeps {
   /** The session's native mode, and the modes its harness offers when the catalog can be read. */
   state(): Promise<{ mode?: string; modes?: readonly ModeOption[] }>
   select(mode: string): Promise<SelectOutcome>
+  /** Show the modes as a card as well; returns at once. */
+  offer?(): void
 }
 /** dsh's `CommandResult`, without its optional fields. */
 export type CommandOutcome = { kind: 'success' | 'error'; text: string }
 
 /**
- * `/permission` in a native session. No argument reports the mode; a dsh preset name or a
- * native mode id switches to it, without the confirmation the composer asks for risky modes.
+ * `/permission` in a native session. No argument reports the mode and offers the modes as a
+ * card; a dsh preset name or a native mode id switches to it, without the confirmation the
+ * composer asks for risky modes.
  */
 export async function permissionCommand(argument: string, deps: PermissionCommandDeps): Promise<CommandOutcome> {
   const input = argument.trim()
@@ -73,6 +76,7 @@ export async function permissionCommand(argument: string, deps: PermissionComman
   }
   if (!input) {
     const { mode } = await deps.state()
+    deps.offer?.()
     return { kind: 'success', text: `mode ${mode ?? 'unknown'}${await available()} / 当前权限模式 ${mode ?? '未知'}` }
   }
   const mode = modeOfArgument(deps.harness, input)

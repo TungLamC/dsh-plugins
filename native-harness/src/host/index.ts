@@ -56,7 +56,7 @@ import { fileText } from './bridge/input.ts'
 import { callIdOf } from './bridge/steps.ts'
 import { checkEndpoints, Config, type ClaudeEndpoint } from './config.ts'
 import { liveChange, resolveSettings } from './settings.ts'
-import { Catalogs } from './catalog.ts'
+import { Catalogs, COMPACT } from './catalog.ts'
 import { ClaudeHarness } from './harness/claude/index.ts'
 import { CodexHarness } from './harness/codex/index.ts'
 import { AntigravityHarness } from './harness/antigravity/index.ts'
@@ -66,7 +66,8 @@ import { McpEndpoint } from './harness/mcp.ts'
 import { checkHostTools, hostTools, type HostToolSource } from './host-tools.ts'
 import type { HostTools } from './harness/types.ts'
 import { dshInteractions } from './interactions.ts'
-import { nativeCommand } from './native-command.ts'
+import { namesValue, nativeCommand } from './native-command.ts'
+import { Offers } from './offers.ts'
 import { mirrorPreset, permissionCommand, type CommandOutcome } from './permissions.ts'
 import { installRoute, type Route } from './route.ts'
 import { SessionRuntime } from './runtime.ts'
@@ -161,6 +162,7 @@ export default class NativeHarness extends TypertRemoteService {
   private readonly terminal: TerminalDeps
   private readonly log: (message: string) => void
   private readonly lifetime = new AbortController()
+  private readonly offers: Offers
   /** Serves host tools to harnesses that take MCP servers by URL; listens only once a session needs it. */
   private readonly mcp = new McpEndpoint()
 
@@ -193,6 +195,20 @@ export default class NativeHarness extends TypertRemoteService {
     // A new dsh session names its Claude conversation after its own UUID (dsh forks too), so those are dsh's.
     this.terminal = localTerminalDeps(async (id) => (await this.store.read(`session-${id}`))?.harness === 'claude-code')
     this.catalogs = new Catalogs((id) => this.harnesses[id])
+    this.offers = new Offers({
+      questions: ctx.userQuestions,
+      live: (agent) => ctx.agents.get(agent.id) === agent,
+      run: async (agent, argument) => {
+        const harness = this.harnessOf(agent)
+        if (!harness) return
+        // A pick that names a value is sent as the line a person would type where a NativeAgent answers it,
+        // so the session shows what changed. Anything else runs here: it opens the next card.
+        if (namesValue(argument) && agent instanceof NativeAgent) agent.followup(typed(`/native ${argument}`))
+        else await this.native(agent, harness, argument)
+      },
+      signal: this.lifetime.signal,
+      log,
+    })
     this.runtime = new SessionRuntime({
       harness: (id) => this.harnesses[id],
       store: this.store,
@@ -509,6 +525,8 @@ export default class NativeHarness extends TypertRemoteService {
         return { ...(mode ? { mode } : {}), ...(catalog ? { modes: catalog.modes } : {}) }
       },
       select: (mode) => this.select(agent.id, { mode }),
+      // The card is `/native mode`'s: one place builds it.
+      offer: () => void this.native(agent, harness, 'mode').catch((error: unknown) => this.log(`mode choices: ${String(error)}`)),
     })
   }
 
@@ -521,7 +539,20 @@ export default class NativeHarness extends TypertRemoteService {
         return { settings: view?.settings ?? {}, ...(view?.catalog ? { models: view.catalog.models, modes: view.catalog.modes } : {}) }
       },
       select: (change) => this.select(agent.id, change),
+      offer: (choices) => this.offers.offer(agent, choices),
     })
+  }
+
+  /**
+   * `/compact` in a native session: the harness's own compaction, asked for the way a typed
+   * `/compact` is. dsh's command of this name compacts dsh's context, which a native session has none of.
+   */
+  async compact(agent: Agent, harness: HarnessId, instructions: string): Promise<CommandOutcome> {
+    const name = HARNESS_NAMES[harness]
+    const command = await this.catalogs.resolve(harness, this.cwdOf(agent), COMPACT, this.lifetime.signal)
+    if (command?.kind !== 'command') return { kind: 'error', text: `${name} has no /compact here / ${name} 在这里没有 /compact` }
+    agent.followup(typed(`/${COMPACT} ${instructions.trim()}`.trim()))
+    return { kind: 'success', text: `Asked ${name} to compact the conversation / 已让 ${name} 压缩上下文` }
   }
 
   @Remote async tasks(sessionId: string): Promise<BackgroundTask[]> {
@@ -566,6 +597,11 @@ export default class NativeHarness extends TypertRemoteService {
     if (!harness) return []
     return this.catalogs.entries(harness, cwd, combined)
   }
+}
+
+/** A line as a person's own message. */
+function typed(text: string) {
+  return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
 }
 
 /** The body of dsh's trigger card for a turn the native harness started; dsh fixes the card's title. */

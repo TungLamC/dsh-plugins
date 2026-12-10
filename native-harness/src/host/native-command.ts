@@ -5,6 +5,10 @@
  * commands (the preset entry registers it in the preset's scope). A client that sends a
  * slash line it does not know as an ordinary prompt reaches it too: a NativeAgent answers a
  * message that is this command itself, and the harness never sees it.
+ *
+ * A line that names no value only lists what there is. Its reply says so in text, and the
+ * same choices are offered as a card where the client can show one: a pick there runs the
+ * line that names it.
  */
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import {
@@ -38,11 +42,27 @@ export function nativeArgument(message: { content: readonly ContentBlock[]; sour
   return match ? (match[1] ?? '').trim() : undefined
 }
 
+/** The choices of a line that names no value, for a card. */
+export interface Choices {
+  header: string
+  question: string
+  options: { label: string; description?: string }[]
+  /** The `/native` argument a picked label stands for; undefined for a label that is none of the options. */
+  argument(label: string): string | undefined
+}
+
 export interface NativeCommandDeps {
   harness: HarnessId
   /** What the session runs with, and its harness's catalog when that can be read. */
   view(): Promise<{ settings: HarnessSettings; models?: readonly ModelOption[]; modes?: readonly ModeOption[] }>
   select(change: SettingsChange): Promise<SelectOutcome>
+  /** Show the choices as a card as well. Returns at once; the reply never waits for a pick. */
+  offer?(choices: Choices): void
+}
+
+/** Whether a `/native` argument names a value to switch to, rather than asking what there is. */
+export function namesValue(argument: string): boolean {
+  return argument.trim().split(/\s+/).filter(Boolean).length > 1
 }
 
 type Option = { id: string; name: string }
@@ -57,6 +77,51 @@ function find<T extends Option>(options: readonly T[], value: string): T | undef
 }
 
 const ids = (options: readonly Option[]) => options.map((option) => option.id).join(', ')
+
+const CURRENT = 'current 当前'
+
+/** One option per id; the label is the id, which is what the command takes. */
+function choicesOf(
+  harness: HarnessId,
+  word: 'model' | 'effort' | 'mode',
+  title: string,
+  question: string,
+  options: readonly Option[],
+  current: string | undefined,
+): Choices {
+  return {
+    header: `${HARNESS_NAMES[harness]} · ${title}`,
+    question,
+    options: options.map((option) => {
+      const description = [...(option.name !== option.id ? [option.name] : []), ...(option.id === current ? [CURRENT] : [])].join(' · ')
+      return { label: option.id, ...(description ? { description } : {}) }
+    }),
+    argument: (label) => (options.some((option) => option.id === label) ? `${word} ${label}` : undefined),
+  }
+}
+
+const modelChoices = (harness: HarnessId, models: readonly ModelOption[], current: string | undefined) =>
+  choicesOf(harness, 'model', 'Model 模型', 'Switch to which model? / 切换到哪个模型？', models, current)
+const effortChoices = (harness: HarnessId, efforts: readonly Option[], current: string | undefined) =>
+  choicesOf(harness, 'effort', 'Effort 推理等级', 'Which reasoning effort? / 用哪个推理等级？', efforts, current)
+const modeChoices = (harness: HarnessId, modes: readonly ModeOption[], current: string | undefined) =>
+  choicesOf(harness, 'mode', 'Mode 权限模式', 'Which permission mode? / 用哪个权限模式？', modes, current)
+
+/** Which setting to change: each option opens that setting's own choices. */
+function settingChoices(harness: HarnessId, settings: HarnessSettings, has: { models: boolean; efforts: boolean; modes: boolean }): Choices | undefined {
+  const options = [
+    ...(has.models ? [{ label: 'model', description: `Model 模型 · ${settings.model ?? 'default'}` }] : []),
+    ...(has.efforts ? [{ label: 'effort', description: `Effort 推理等级 · ${settings.effort ?? 'default'}` }] : []),
+    ...(has.modes ? [{ label: 'mode', description: `Mode 权限模式 · ${settings.mode ?? 'unknown'}` }] : []),
+  ]
+  if (!options.length) return undefined
+  return {
+    header: `${HARNESS_NAMES[harness]} · Settings 设置`,
+    question: 'Change which setting? / 要改哪一项？',
+    options,
+    argument: (label) => (options.some((option) => option.label === label) ? label : undefined),
+  }
+}
 
 function summary(settings: HarnessSettings): string {
   return [
@@ -81,7 +146,10 @@ export async function nativeCommand(argument: string, deps: NativeCommandDeps): 
   const current = models.find((model) => model.id === view.settings.model)
   switch (word.toLowerCase()) {
     case '':
-    case 'status':
+    case 'status': {
+      // `status` is the reply alone; the bare command also asks what to change.
+      const choices = word ? undefined : settingChoices(deps.harness, view.settings, { models: models.length > 0, efforts: !!current?.efforts.length, modes: modes.length > 0 })
+      if (choices) deps.offer?.(choices)
       return {
         kind: 'success',
         text: [
@@ -92,6 +160,7 @@ export async function nativeCommand(argument: string, deps: NativeCommandDeps): 
           USAGE,
         ].join('\n'),
       }
+    }
     case 'model':
     case 'models': {
       const [value, level] = rest
@@ -101,6 +170,7 @@ export async function nativeCommand(argument: string, deps: NativeCommandDeps): 
           const efforts = model.efforts.length ? ` (efforts: ${ids(model.efforts)})` : ''
           return `${model.id === view.settings.model ? '* ' : '  '}${model.id}${model.name !== model.id ? ` — ${model.name}` : ''}${efforts}`
         })
+        deps.offer?.(modelChoices(deps.harness, models, view.settings.model))
         return { kind: 'success', text: [`models 可选模型 (* current 当前):`, ...lines].join('\n') }
       }
       // Without a catalog the pick goes to the harness as typed; it rejects what it does not know.
@@ -118,6 +188,7 @@ export async function nativeCommand(argument: string, deps: NativeCommandDeps): 
       const [level] = rest
       const efforts = current?.efforts ?? []
       if (!level) {
+        if (efforts.length) deps.offer?.(effortChoices(deps.harness, efforts, view.settings.effort))
         return {
           kind: 'success',
           text: `effort ${view.settings.effort ?? 'default'}${efforts.length ? ` (available: ${ids(efforts)})` : ''} / 当前推理等级`,
@@ -132,6 +203,7 @@ export async function nativeCommand(argument: string, deps: NativeCommandDeps): 
     case 'mode': {
       const [value] = rest
       if (!value) {
+        if (modes.length) deps.offer?.(modeChoices(deps.harness, modes, view.settings.mode))
         return { kind: 'success', text: `mode ${view.settings.mode ?? 'unknown'}${modes.length ? ` (available: ${ids(modes)})` : ''} / 当前权限模式` }
       }
       const picked = modes.length ? find(modes, value) : { id: value, name: value }

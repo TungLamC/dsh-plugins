@@ -11,7 +11,7 @@
 - 默认不给原生注入任何工具，原生进程的启动参数和没有这个插件时一样。只有配置 `hostTools` 列出的宿主工具，才经 MCP 交给原生（3.9）；这是唯一的例外，由 profile 逐个工具开启。
 - 只用公开接口：不改 DOM，不打补丁，不调用 `snapshotEvents`、`eventAt`、`ownEvents`、`appendPluginRecord`，也不直接向会话日志写 `assistant/message`、`tool/call`。不用 dsh 标为 deprecated 的 `agent/request`、`sessionProjections.stateOf`。
   - 例外一处（TungLamC/dotfiles#104，2026-12-03 定）：页面上包了 dsh 的 `ctx.sessions.create`，见 4 的 keep-mode。不包的话，进工作区会把留下的空白会话原地换引擎（3.7），而公开接口里没有能拦住它的地方。找到不打补丁的做法后去掉它（TungLamC/dotfiles#105）。
-- 模型、推理等级和权限都放在 composer：重绘 single slot `conversation.input.model` 和 `conversation.input.permission`。不提供 `/model`；原生预设的作用域里有 `/permission` 和 `/native` 两条命令，给没有这两个按钮的客户端用（3.8）。Codex 的快速模式放在 `conversation.input.right`，和 better-providers 的闪电同一位置；Claude 不做 fast，rewind、`/context`、`/status` 都不做。
+- 模型、推理等级和权限都放在 composer：重绘 single slot `conversation.input.model` 和 `conversation.input.permission`。不提供 `/model`；原生预设的作用域里有 `/permission`、`/native` 和 `/compact` 三条命令，给没有这两个按钮的客户端用（3.8）。Codex 的快速模式放在 `conversation.input.right`，和 better-providers 的闪电同一位置；Claude 不做 fast，rewind、`/context`、`/status` 都不做。
 - 新会话的模型、推理等级和权限来自插件配置 `defaults`，不读 harness 自己的配置文件推算；每个值都显式传给原生。
 - `/` 菜单的技能和命令是插件自己注册的 harness 分组，内容只有 harness 识别出来的。Codex 技能提交时还原原生 `$` 语义。
 
@@ -204,6 +204,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - slash token：默认就是原生名称；与 dsh 占用的名字冲突时加 `native-` 前缀；仍重复时加数字后缀；每个 token 只指向一个原生命令。
 - `resolve(token)` 先按 token 精确匹配；按原生名称匹配只在名称唯一时生效。
 - `/compact` 对 Codex 是合成命令，由 Adapter 映射到 `thread/compact/start`。
+- `entries()` 不列 token 是 `compact` 的原生命令：预设入口注册了同名的 Host 命令（3.8），`/` 菜单里只出现那一条。`resolve('compact')` 照常解析，所以打出来的 `/compact` 仍是原生命令。同名的技能 token 带后缀，不受影响。
 
 ### 3.5 Interactions、SessionStore
 
@@ -217,7 +218,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ### 3.6 预设入口
 
-三个预设都用 `dsh-native-harness/preset`，它在预设作用域注册观察工具 `native_activity`，以及 `/permission`、`/native` 两条命令（3.8）。预设另外只挂 dsh-tool-todo（`allowParallelInProgress: true`），用来显示原生的任务清单；它的工具定义进的是 dsh 请求，隐藏 provider 不转给原生。dsh 的其他工具、技能发现、计划、目标、压缩和子代理都不挂。
+三个预设都用 `dsh-native-harness/preset`，它在预设作用域注册观察工具 `native_activity`，以及 `/permission`、`/native`、`/compact` 三条命令（3.8）。预设另外只挂 dsh-tool-todo（`allowParallelInProgress: true`），用来显示原生的任务清单；它的工具定义进的是 dsh 请求，隐藏 provider 不转给原生。dsh 的其他工具、技能发现、计划、目标、压缩和子代理都不挂。
 
 ### 3.7 Agent 层（配置开关 `agentLayer`，默认开）
 
@@ -248,9 +249,9 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - `model.current()` 是 `{ provider: <隐藏 provider>, model: 原生模型 }`；`model.select()` 写 `model/selection` 并交给宿主去 `apply`，别的 provider 的选择忽略。
   - 前台工作包在 `ctx.agents.withInitiator()` 里；`runMaintenance`、`whenIdle` 照循环的语义。空闲回收与 TurnBridge 相同；原生会话自己结束时让 SessionRuntime 丢掉它，下一条消息重新打开。
 
-### 3.8 给通用客户端的命令（`permissions.ts`、`native-command.ts`）
+### 3.8 给通用客户端的命令（`permissions.ts`、`native-command.ts`、`offers.ts`）
 
-手机端、IM 机器人这类客户端只调 dsh 的标准接口，看不到本插件重绘的按钮。背景和取舍见 TungLamC/dotfiles#107。两条命令都只用 dsh 的公开接口，插件不知道是哪个客户端在用。
+手机端、IM 机器人这类客户端只调 dsh 的标准接口，看不到本插件重绘的按钮。背景和取舍见 TungLamC/dotfiles#107。三条命令和选择卡片都只用 dsh 的公开接口，插件不知道是哪个客户端在用。
 
 **权限**：原生模式是唯一的事实，存储里只记它；会话的 dsh 档位是它的镜像。
 
@@ -264,7 +265,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
     | `workspace-write` | `default` | `auto` | `default` |
 
   - 档位名和原生 id 同名时档位名优先，因为通用客户端发的是档位名：Codex 会话里 `/permission auto` 是 dsh 的 Auto（`auto-review`），Codex 自己的 `auto` 用 `workspace-write` 到达。
-  - 没有参数时返回当前模式和目录里的模式；`select` 报 `next-turn` 时照实说明，`unsupported` / `rejected` 是错误并列出可选的模式。
+  - 没有参数时返回当前模式和目录里的模式，同时发出模式的选择卡片（见下）；`select` 报 `next-turn` 时照实说明，`unsupported` / `rejected` 是错误并列出可选的模式。
 - **镜像**：`mirrorPreset` 把会话的 dsh 档位写成 `presetOfMode` 的结果，和当前档位相同时不写。harness 的免审批模式（Claude `bypassPermissions`、Codex `full-access`）是 `danger-full-access`，其余都是 `workspace-write`。
   - 触发点：打开原生会话前（`prepare`）、`select` 成功后、harness 自己切换模式（`saveMode`）。冷会话等到下次打开。
   - 从不写 `auto`：dsh 的 Auto 会让模型审每次审批，而原生会话自己决定审批。原来 `prepare` 里把 `auto` 改回 `workspace-write` 的处理并入这里。
@@ -273,15 +274,35 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 **`/native`**：模型、推理等级这些 dsh 没有对应物的设置，以及按原生 id 选的权限模式。
 
-- 语法：`/native`（或 `status`）显示设置和可选项；`model [<id> [<等级>]]`、`effort [<id>]`、`mode [<id>]` 不带值时列出，带值时走 `select`。值按 id 精确匹配，否则按 id 或名称忽略大小写匹配且只有一个命中时采用。目录读不到时不校验，原样交给 `select`。
+- 语法：`/native`（或 `status`）显示设置和可选项；`model [<id> [<等级>]]`、`effort [<id>]`、`mode [<id>]` 不带值时列出，带值时走 `select`。不带值的写法同时发出选择卡片（见下），`status` 除外，它只回复。值按 id 精确匹配，否则按 id 或名称忽略大小写匹配且只有一个命中时采用。目录读不到时不校验，原样交给 `select`。
 - 不走 dsh 的模型目录。让隐藏 provider 的 `listModels()` 报出原生模型，通用客户端的模型选择器就能直接用，原生会话也已经接受标准的 `agent.model.select()`；但 `session/selectModel` 之后无条件 `agentDefaultModel.saveSelection()`，会把宿主的默认模型改成隐藏 provider 的模型并写回 profile，而且目录是整台主机一份，普通会话也会列出这些模型。
 - 两个入口，同一个处理函数（`NativeHarness.native`）：
   - 命令注册表：预设入口在预设作用域里注册 `native`，读命令表的客户端经 `commands/execute` 执行。两条路径（`agentLayer` 开或关）都有。
   - 消息：有的客户端把不认识的斜杠命令当普通 prompt 发出。NativeAgent 在一轮的输入写进日志之后、打开原生会话之前，把其中是 `/native` 的消息（`nativeArgument`：人打的、纯文字、只有一行）交给 `control`，回复作为 notice 写进这一轮；其余输入照常发给原生，都是命令时这一轮只有回复，不打开原生会话（读目录仍可能起一次目录进程）。插话进来的 `/native` 不转发，留在 next-step，等当前轮结束后由下一轮认领。只有 Agent 层这样做，隐藏 provider 路径上它是普通文字。
   - 处理函数抛错时回复里写错误，轮次照常以 `completed` 结束。
 - `catalog.ts` 把 `native` 记为保留名：原生目录里同名的命令或技能拿到带后缀的 token。
+
+**选择卡片**（`offers.ts`）：不带值的命令只能列出 id，在手机上还得再打一遍。这些写法在回复文字的同时，把同样的选项用 dsh 的提问卡片（`userQuestions.ask`）再发一次，有按钮的客户端点选，IM 里回复序号。
+
+- 哪些写法发、发什么，由 `nativeCommand` 决定（`Choices`）：
+  - `/native`：问要改哪一项（模型、推理等级、权限模式），当前值写在说明里。当前模型没有等级、目录里没有模式时不列那一项；目录读不到时不发卡片。
+  - `/native model`、`effort`、`mode`：列出各自的值。选项的标签是 id，说明里是名称，当前值标出。
+  - `/permission` 不带参数：发 `/native mode` 的那张卡片，由 `NativeHarness.permission` 转过去，卡片只在一处生成。
+- 一次选择就是一行 `/native <参数>`（`Choices.argument`）：
+  - 选的是哪一项（`model`、`effort`、`mode`，`namesValue` 为假）：在宿主里直接执行这一行，它发出下一张卡片。
+  - 选的是一个值（`model fable`）：NativeAgent 的会话里，把这一行当作用户打出的消息 `followup` 进去，由上面的消息入口执行并回复，所以会话里看得到换成了什么，忙的时候排在当前轮之后。隐藏 provider 路径上消息入口不认 `/native`，直接执行，没有回显。
+  - 不是选项的答案（自由文字、跳过）什么都不做。
+- 卡片在后台问，命令的回复不等它：手机端执行命令走普通的请求超时。
+- 一个会话同时只有一张：新卡片撤回前一张；5 分钟没人答撤回；插件卸载时全部撤回。卡片被关掉（`ASK_CANCELLED`）、被撤回、没有客户端能显示（`NO_PROVIDER`）都不算错，回复里已经列过选项。
+- 回答到达时 agent 已经不是会话的活 agent（会话被重建）就丢弃。
+
+**`/compact`**：dsh 自己的 `/compact`（`dsh-command-compact`）依赖压缩服务，原生预设不挂，所以原生会话的命令表里原来没有这个名字，只把三条固定命令交给命令表的 IM 机器人得到「未注册」。
+
+- 预设入口在预设作用域里注册 `compact`，不带 `definitionId` 和输入提示：客户端把它当普通命令，选中即执行。
+- 处理函数（`NativeHarness.compact`）先在目录里解析 `compact`，是原生命令时把 `/compact`（连同后面的文字）当作用户消息 `followup` 给会话，之后和打出来的 `/compact` 走同一条路：Claude 是内置命令，Codex 映射到 `thread/compact/start`。目录里没有时返回错误。
+- 命令立刻返回，压缩在随后的一轮里进行；会话正忙时排在当前轮之后。
 - 只有 `/native` 的一轮没有检查点，和只有提示的轮次一样：在它之后、下一个原生轮次之前分叉，分叉出来的是新的原生上下文。
-- dsh 升级时核对：`ctx.commands.register()` 仍按调用方的作用域分层、作用域里的定义遮住全局同名定义；`dsh-permission-presets` 的命令名仍是 `permission`，预设名仍是 `workspace-write`、`danger-full-access`、`auto`；`permissionPresets.current()` / `set()` 的签名。
+- dsh 升级时核对：`userQuestions.ask()` 仍可在轮次之外、不带 `wait` 地向会话提问，错误码仍是 `ASK_CANCELLED`、`ASK_ABORTED`、`NO_PROVIDER`；`ctx.commands.register()` 仍按调用方的作用域分层、作用域里的定义遮住全局同名定义；`dsh-permission-presets` 的命令名仍是 `permission`，预设名仍是 `workspace-write`、`danger-full-access`、`auto`；`permissionPresets.current()` / `set()` 的签名。
 
 ### 3.9 宿主工具（`host-tools.ts`、`harness/mcp.ts`）
 
@@ -349,10 +370,11 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - `tests/retry.test.ts`：`api_retry` 到失败代码和原因的映射（连接错误、529、429、5xx、其他状态码、等响应头超时）和失败时追加的重试说明；经 TurnBridge 和真实 dsh 会话：几次重试后有响应，是同一 `retryId` 的 `llm/retry` 加各自的 `llm/retry-started`，turn 和 step 与 `step/start` 一致，正文里没有重试文字；停止时还在等待的重试不补 `llm/retry-started`，步骤结束后计时器也不补；下一次重试先于计时器到来时先补上一次的 `started`；同一步里响应中断后再重试接着这一步的那一串，后面的步骤再失败开新的一串；Claude Adapter 直接喂 SDK 帧：重试中失败的轮次报错带重试说明，`message_start` 之后的失败不带。
 - `tests/overrides.test.ts`：三个 settings 文件的路径（含 `CLAUDE_CONFIG_DIR`）；只报值和传入不同、非空的上游变量，按文件顺序；缺失、损坏、没有 `env`、`env` 不是对象的文件跳过；提示只有文件和变量名，家目录写成 `~`；用等待 stdin 的假 `claude`：插件提供上游时提示一次，同一 dsh 会话再启动进程不重复，别的会话照样提示，插件没提供上游时不提示（测试把 `CLAUDE_CONFIG_DIR` 指到临时目录，不读开发者自己的 `~/.claude`）。
 - 真实 CLI 烟测（请求重试、settings 覆盖）：Claude Code 2.1.328，`CLAUDE_CODE_MAX_RETRIES=3`，`NATIVE_HARNESS_*` 指向一个上游，会话目录的 `.claude/settings.local.json` 把 `ANTHROPIC_BASE_URL` 盖成拒绝连接的地址。经 TurnBridge 和 dsh 会话跑一轮：回复开头是覆盖提示；3 条同一 `retryId` 的 `llm/retry`（`TRANSPORT`，等待 0.5、1.1、2.3 秒）各跟一条 `llm/retry-started`；最后的报错是 ECONNREFUSED 加"重试了 3 次，历时 4 秒"。
-- `tests/settings.test.ts`、`tests/interactions.test.ts`、`tests/todos.test.ts`、`tests/catalog.test.ts`：生效设置与配置默认（含 `fast`）、设置变更的合并、Codex 目录的 fast 档与每轮的 `serviceTier`、Claude 目录、关闭卡片、计划审阅、Codex 审批选项、任务清单映射、提前学到的上下文窗口。
-- `tests/native-command.test.ts`：哪些消息算 `/native`（一行纯文字、人打的；带附件、多行、别的来源都不算）；显示、列出、换模型（带或不带等级）、换等级、换模式；大小写；未知模型、模型没有的等级、未知子命令的报错；没有目录时原样交给 `select`；`next-turn` 与被拒。`tests/agent.test.ts` 里四个场景：单独一条 `/native` 不打开原生会话，回复是这一轮的正文；和普通输入一起到达时回复排在原生回答前面；插话进来的等当前轮结束后单独一轮，从不发给原生；处理函数抛错时仍然回复。
+- `tests/settings.test.ts`、`tests/interactions.test.ts`、`tests/todos.test.ts`、`tests/catalog.test.ts`：生效设置与配置默认（含 `fast`）、设置变更的合并、Codex 目录的 fast 档与每轮的 `serviceTier`、Claude 目录、关闭卡片、计划审阅、Codex 审批选项、任务清单映射、提前学到的上下文窗口、原生的 `compact` 不进 `/` 菜单但仍能解析、同名技能保留自己的行。
+- `tests/native-command.test.ts`：哪些消息算 `/native`（一行纯文字、人打的；带附件、多行、别的来源都不算）；显示、列出、换模型（带或不带等级）、换等级、换模式；大小写；未知模型、模型没有的等级、未知子命令的报错；没有目录时原样交给 `select`；`next-turn` 与被拒；不带值的写法各自发出的卡片（标签、说明、当前值、选中后对应的那一行），`status`、带值的写法和读不到目录时不发。`tests/offers.test.ts`：卡片问一个问题，选中后执行对应的那一行；不是选项的答案不执行；同一会话的新卡片撤回前一张，别的会话不受影响；超时和插件卸载时撤回；agent 已被换掉时丢弃；关掉、没有客户端时不记日志，其他失败记日志。`tests/agent.test.ts` 里四个场景：单独一条 `/native` 不打开原生会话，回复是这一轮的正文；和普通输入一起到达时回复排在原生回答前面；插话进来的等当前轮结束后单独一轮，从不发给原生；处理函数抛错时仍然回复。
 - 临时 `DSH_HOME` 的接口验收（`/native`，`agentLayer` 打开，dsh 0.2.3-alpha.3，Claude Code 2.1.332，直接调 HTTP 上的 Remote 接口，TungLamC/dotfiles#107）：Claude Code 预设的会话里 `commands/list` 有 `native`，普通会话没有。经 `commands/execute`：显示、列出模型、换模型带等级、换等级、换模式、未知模型、模型没有的等级、未知子命令，结果和 `nativeHarness/view` 的设置对得上，原生会话没有被打开。经 `session/prompt` 当消息发：约 1 秒回复，回复是这一轮的正文，原生会话没有被打开；切到 fable 后发真实问题，回答正常，`modelSelection` 记的是 fable；原生会话开着时换等级，下一轮正常；`/native` 后紧跟一条真实问题，各自成一轮；长任务运行中先后以 steer 和 queue 发两条 `/native`，都等任务结束，在同一轮里回复，没有发给原生；重启宿主后会话读得回，`/native` 可用，原生会话续接上之前的上下文。没验收的：Codex 和 Antigravity 会话、dsh 0.2.2-rc.5，以及 IM 机器人和手机端这些客户端本身。
-- `tests/permissions.test.ts`、`tests/preset.test.ts`：档位与原生模式的两个方向（只有免审批模式对应 `danger-full-access`，同名时档位名优先，Antigravity 没有免审批模式）；镜像只在档位不同时写，`auto` 和 `custom` 让位，部署没有目标档位时保持原样；命令不带参数、档位名、原生 id、`next-turn`、未知模式各自的结果。预设入口接安装版 `dsh-commands`：它的 `/permission` 只对作用域内的 agent 遮住全局命令，`/native` 只在作用域内存在，处理函数拿到 agent、harness 和原始参数，作用域销毁后全局命令恢复。组合根里的接线（`prepare`、`select`、`saveMode` 三个触发点）没有单元测试，见下一条。
+- `tests/permissions.test.ts`、`tests/preset.test.ts`：档位与原生模式的两个方向（只有免审批模式对应 `danger-full-access`，同名时档位名优先，Antigravity 没有免审批模式）；镜像只在档位不同时写，`auto` 和 `custom` 让位，部署没有目标档位时保持原样；命令不带参数、档位名、原生 id、`next-turn`、未知模式各自的结果，只有不带参数时发卡片。预设入口接安装版 `dsh-commands`：它的 `/permission` 只对作用域内的 agent 遮住全局命令，`/native`、`/compact` 只在作用域内存在，处理函数拿到 agent、harness 和原始参数，作用域销毁后全局命令恢复。组合根里的接线（`prepare`、`select`、`saveMode` 三个触发点）没有单元测试，见下一条。
+- 临时 `DSH_HOME` 的接口验收（选择卡片和 `/compact`，dsh 0.2.3-alpha.4，Claude Code，直接调 HTTP 上的 Remote 接口；profile 里另挂一个测试插件监听 `user-questions/request`，代替客户端记下问题并作答，TungLamC/dotfiles#107）：原生会话的 `commands/list` 有不带 `definitionId` 的 `compact`，普通会话仍是 dsh 自己的。`/native status` 不发卡片；`/native` 约 0.4 秒返回文字，同时会话被问到要改哪一项，答 `model` 后发出模型卡片（当前模型有标注），答 `fable` 后会话里多出一轮：用户消息 `/native model fable`、`model/selection`、回复 `model fable · …`，原生会话没有被打开，`nativeHarness/view` 的模型是 fable。`/native model` 之后紧接 `/permission`：前一张卡片被撤回，后一张列出模式，答 `plan` 后模式是 plan。`/native effort` 的卡片答 `high` 后等级是 high。跑过一轮真实对话后执行 `/compact`：约 1 秒返回，会话里多出一轮（用户消息 `/compact`，回复「上下文已压缩」），Claude 的原生记录里出现压缩边界；`nativeHarness/commands` 不再列 `compact`。没验收的：卡片在各客户端上的显示和作答（网页、手机端、IM 机器人）、Codex 和 Antigravity 会话、隐藏 provider 路径、卡片超时和被关掉（只有单元测试）。
 - 临时 `DSH_HOME` 的接口验收（权限命令，`agentLayer` 打开，dsh 0.2.3-alpha.3，直接调 HTTP 上的 Remote 接口，TungLamC/dotfiles#107）：Claude Code 预设的会话里 `commands/list` 给出本插件的 `/permission`（提示 `<mode>`，没有 `definitionId`），普通会话仍是 dsh 自己的。经 `commands/execute`：不带参数、`danger-full-access`、`plan`、`workspace-write`、`auto`、未知模式，返回的文字、`nativeHarness/view` 的模式和 `permissions` 投影的 `currentValue` 都对得上。`nativeHarness/select` 切到 `bypassPermissions`、`acceptEdits` 时档位跟着变。先用 `permissionPresets/set` 把档位改成 `danger-full-access` 再发一条消息：打开原生会话时改回 `workspace-write`，这一轮正常回复。没验收的：harness 自己切换模式这个触发点、Codex 和 Antigravity 会话、dsh 0.2.2-rc.5、隐藏 provider 路径，以及手机端和 IM 机器人这些客户端本身。
 - `tests/bypass.test.ts`：`bypassRefused` 只在 root 且环境里没有沙箱标记时为真；用一个记录启动参数、应答 `set_permission_mode` 的假 `claude`，确认 `default` 模式的进程带 `--allow-dangerously-skip-permissions` 和 `--permission-mode=default` 启动，轮次还开着时切到 `bypassPermissions` 返回 `applied`，请求发给了同一个进程。
 - 真实 CLI 烟测（不重启切到跳过权限检查，Claude Code 2.1.328，Agent SDK 0.3.303）：直接调 SDK，带 `allowDangerouslySkipPermissions`、`default` 模式下 Bash 仍走 `canUseTool`，拒绝后命令没有执行，随后 `setPermissionMode('bypassPermissions')` 成功；不带时同一个调用报 `session was not launched with --dangerously-skip-permissions`；`plan` 模式带不带表现一样。用 `unshare -r` 以 root 启动 CLI：`default` 模式不带参数正常回复，带上就报 `cannot be used with root/sudo privileges` 退出，再加 `IS_SANDBOX=1` 正常。用构建后的 Adapter：`default` 模式下一轮 `touch` 被审批拒绝、文件没建；`apply` 切到 `bypassPermissions` 返回 `applied`；下一轮同样的命令不再审批，文件建出来了。

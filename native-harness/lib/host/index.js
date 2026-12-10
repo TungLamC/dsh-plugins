@@ -48,7 +48,7 @@ import { fileText } from "./bridge/input.js";
 import { callIdOf } from "./bridge/steps.js";
 import { checkEndpoints, Config } from "./config.js";
 import { liveChange, resolveSettings } from "./settings.js";
-import { Catalogs } from "./catalog.js";
+import { Catalogs, COMPACT } from "./catalog.js";
 import { ClaudeHarness } from "./harness/claude/index.js";
 import { CodexHarness } from "./harness/codex/index.js";
 import { AntigravityHarness } from "./harness/antigravity/index.js";
@@ -56,7 +56,8 @@ import { agyConnector } from "./harness/antigravity/connection.js";
 import { McpEndpoint } from "./harness/mcp.js";
 import { checkHostTools, hostTools } from "./host-tools.js";
 import { dshInteractions } from "./interactions.js";
-import { nativeCommand } from "./native-command.js";
+import { namesValue, nativeCommand } from "./native-command.js";
+import { Offers } from "./offers.js";
 import { mirrorPreset, permissionCommand } from "./permissions.js";
 import { installRoute } from "./route.js";
 import { SessionRuntime } from "./runtime.js";
@@ -169,6 +170,7 @@ let NativeHarness = (() => {
         terminal;
         log;
         lifetime = new AbortController();
+        offers;
         /** Serves host tools to harnesses that take MCP servers by URL; listens only once a session needs it. */
         mcp = new McpEndpoint();
         constructor(ctx, config) {
@@ -200,6 +202,23 @@ let NativeHarness = (() => {
             // A new dsh session names its Claude conversation after its own UUID (dsh forks too), so those are dsh's.
             this.terminal = localTerminalDeps(async (id) => (await this.store.read(`session-${id}`))?.harness === 'claude-code');
             this.catalogs = new Catalogs((id) => this.harnesses[id]);
+            this.offers = new Offers({
+                questions: ctx.userQuestions,
+                live: (agent) => ctx.agents.get(agent.id) === agent,
+                run: async (agent, argument) => {
+                    const harness = this.harnessOf(agent);
+                    if (!harness)
+                        return;
+                    // A pick that names a value is sent as the line a person would type where a NativeAgent answers it,
+                    // so the session shows what changed. Anything else runs here: it opens the next card.
+                    if (namesValue(argument) && agent instanceof NativeAgent)
+                        agent.followup(typed(`/native ${argument}`));
+                    else
+                        await this.native(agent, harness, argument);
+                },
+                signal: this.lifetime.signal,
+                log,
+            });
             this.runtime = new SessionRuntime({
                 harness: (id) => this.harnesses[id],
                 store: this.store,
@@ -499,6 +518,8 @@ let NativeHarness = (() => {
                     return { ...(mode ? { mode } : {}), ...(catalog ? { modes: catalog.modes } : {}) };
                 },
                 select: (mode) => this.select(agent.id, { mode }),
+                // The card is `/native mode`'s: one place builds it.
+                offer: () => void this.native(agent, harness, 'mode').catch((error) => this.log(`mode choices: ${String(error)}`)),
             });
         }
         /** `/native` in a native session: the preset entry registers it as a command, and a NativeAgent answers it in a message. */
@@ -510,7 +531,20 @@ let NativeHarness = (() => {
                     return { settings: view?.settings ?? {}, ...(view?.catalog ? { models: view.catalog.models, modes: view.catalog.modes } : {}) };
                 },
                 select: (change) => this.select(agent.id, change),
+                offer: (choices) => this.offers.offer(agent, choices),
             });
+        }
+        /**
+         * `/compact` in a native session: the harness's own compaction, asked for the way a typed
+         * `/compact` is. dsh's command of this name compacts dsh's context, which a native session has none of.
+         */
+        async compact(agent, harness, instructions) {
+            const name = HARNESS_NAMES[harness];
+            const command = await this.catalogs.resolve(harness, this.cwdOf(agent), COMPACT, this.lifetime.signal);
+            if (command?.kind !== 'command')
+                return { kind: 'error', text: `${name} has no /compact here / ${name} 在这里没有 /compact` };
+            agent.followup(typed(`/${COMPACT} ${instructions.trim()}`.trim()));
+            return { kind: 'success', text: `Asked ${name} to compact the conversation / 已让 ${name} 压缩上下文` };
         }
         async tasks(sessionId) {
             return (await this.runtime.live(sessionId))?.tasks() ?? [];
@@ -554,6 +588,10 @@ let NativeHarness = (() => {
     };
 })();
 export default NativeHarness;
+/** A line as a person's own message. */
+function typed(text) {
+    return createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } });
+}
 /** The body of dsh's trigger card for a turn the native harness started; dsh fixes the card's title. */
 function turnNotice(name, reason) {
     switch (reason) {
