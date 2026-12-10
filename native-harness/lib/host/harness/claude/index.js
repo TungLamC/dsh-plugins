@@ -108,6 +108,13 @@ export function startOptions(ref, origin, uuid) {
         return { resume: origin.ref.id, forkSession: true, ...own };
     return own;
 }
+/**
+ * Whether Claude Code would exit at start with bypass on offer: it refuses the
+ * flag as root, in any mode, unless its environment marks a sandbox.
+ */
+export function bypassRefused(env, uid = process.getuid?.()) {
+    return uid === 0 && env.IS_SANDBOX !== '1' && !env.CLAUDE_CODE_BUBBLEWRAP;
+}
 async function baseOptions(config, cwd, sessionId, endpoint) {
     const { env, upstream } = await environment(config, sessionId, endpoint);
     return { options: { cwd, pathToClaudeCodeExecutable: config.command, env, includePartialMessages: true }, ...(upstream ? { upstream } : {}) };
@@ -377,13 +384,9 @@ class ClaudeSession {
             }
             if ('mode' in change) {
                 const mode = (change.mode ?? 'default');
-                if (mode === 'bypassPermissions' && !this.bypassAllowed) {
-                    // The CLI only allows bypass when it started with it; restart with resume once idle.
-                    commit();
-                    this.restartPending = true;
-                    this.restartIfIdle();
-                    return { status: 'next-turn' };
-                }
+                // A process without bypass on offer could not start with it, so a restart would not help.
+                if (mode === 'bypassPermissions' && !this.bypassAllowed)
+                    throw new Error('Claude Code refuses bypass permissions as root unless IS_SANDBOX=1 is set');
                 await q.setPermissionMode(mode);
             }
             commit();
@@ -455,7 +458,8 @@ class ClaudeSession {
             throw new Error('Claude Code session is closed');
         const input = new Channel();
         const uuid = uuidOf(this.request.dshSessionId);
-        this.bypassAllowed = this.settings.mode === 'bypassPermissions';
+        // Bypass is on offer from the start, so a live session switches to it without a restart; `permissionMode` still sets the mode.
+        this.bypassAllowed = this.settings.mode === 'bypassPermissions' || !bypassRefused(base.options.env ?? {});
         const options = {
             ...base.options,
             ...(this.settings.model ? { model: this.settings.model } : {}),
