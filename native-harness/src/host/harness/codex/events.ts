@@ -166,6 +166,7 @@ export class CodexEvents {
     const id = text(item.id)
     if (!id || this.started.has(id)) return out
     this.started.add(id)
+    if (item.type === 'mcpToolCall') this.mcpCalls.set(id, `${text(item.server)}\n${text(item.tool)}`)
     const call = this.open(out)
     out.push({ type: 'tool-start', call, tool: id, activity: activityOf(item) })
     return out
@@ -247,6 +248,22 @@ export class CodexEvents {
   }
 
   private readonly ended = new Set<string>()
+  /** Started MCP tool calls not yet asked about, as `server\ntool`, in start order. */
+  private readonly mcpCalls = new Map<string, string>()
+
+  /**
+   * The MCP tool call an approval is about. Codex's request names only the
+   * server and tool, so it goes to the earliest such call that is still open and
+   * not yet claimed by another approval.
+   */
+  claimMcpCall(server: string, tool: string): string | undefined {
+    for (const [id, key] of this.mcpCalls) {
+      if (key !== `${server}\n${tool}` || this.ended.has(id)) continue
+      this.mcpCalls.delete(id)
+      return id
+    }
+    return undefined
+  }
 
   /** At turn end: close the open call and every tool that never completed. */
   finish(status: 'unknown' | 'interrupted'): NativeEvent[] {

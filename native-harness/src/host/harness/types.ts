@@ -30,10 +30,12 @@
  *    per start, before that start's output.
  * 12. `SessionPorts.tools`, when present, is everything of the host the model
  *    may call: the Adapter offers exactly those tools under those server and
- *    tool names, for the whole life of the native session, and lets the host
- *    decide about approval (the harness itself asks nothing for them). An
- *    Adapter that cannot offer them says so through `ports.log`. Without the
- *    port the native process starts exactly as it did before the port existed.
+ *    tool names, for the whole life of the native session. To the harness they
+ *    are MCP tools like any other, approved in advance by nothing: its own
+ *    permission mode decides whether a call asks the user, and such an ask
+ *    reaches `interactions` like the harness's other approvals. An Adapter that
+ *    cannot offer them says so through `ports.log`. Without the port the native
+ *    process starts exactly as it did before the port existed.
  */
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { Activity, ActivityOutcome } from '../../shared/activity.ts'

@@ -2,7 +2,7 @@ import { withChange } from "../../../shared/types.js";
 import { Channel } from "../channel.js";
 import { acpError } from "./connection.js";
 import { AcpTurn, isContent, turnUsage } from "./events.js";
-import { allowOnce, answerOf, approvalOf, CANCELLED, hostToolNames, isQuestion, questionOf } from "./permission.js";
+import { allowOnce, answerOf, approvalOf, CANCELLED, isQuestion, questionOf } from "./permission.js";
 const NATIVE_QUIET_MS = 8_000;
 /** A native turn whose tools never end (e.g. a server) ends after this much silence. */
 const NATIVE_SILENT_MS = 60_000;
@@ -549,11 +549,10 @@ class AntigravitySession {
                 this.events.push(event);
             const tool = turn.mapper.toolOf(request.toolCall.toolCallId);
             const activity = turn.mapper.activityOf(request.toolCall.toolCallId);
-            // A host tool: whether the call needs the user is the host's decision (types.ts, invariant 12).
-            const host = activity !== undefined && hostToolNames(this.ports.tools).has(activity.name);
             // Skip permissions: what agy asks about is allowed; leaving or entering a mode stays with the user.
+            // Host tools are agy's MCP tools like any other and take the same path (types.ts, invariant 12).
             const skipped = this.settings.mode === SKIP_PERMISSIONS.id && tool?.kind !== 'switch_mode';
-            const allowed = host || skipped ? allowOnce(request) : undefined;
+            const allowed = skipped ? allowOnce(request) : undefined;
             if (allowed)
                 return allowed;
             const offer = approvalOf(request, activity?.title ?? 'Tool', tool?.title ?? activity?.summary ?? '');

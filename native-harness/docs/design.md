@@ -135,7 +135,7 @@ host    NativeHarness    组合根：隐藏 provider、RPC
 - **跳过权限检查**：agy 只在启动时接受 `--dangerously-skip-permissions`，它的模式里没有免审批的，运行中切不了；`agy acp` 也不接受 `--settings`。靠重启切换要等空闲，重启还会结束 agy 的后台任务。所以 `skip-permissions` 是 Adapter 自己的模式（`SKIP_PERMISSIONS`），agy 不知道它：
   - 目录在 agy 的模式后面加上它（`risky`），前提是 agy 提供它所依托的 `default`。
   - 发给 agy 的模式是 `default`（`agyMode`）。agy 报回 `default` 不算它自己切换；agy 自己切到别的模式（比如 `/plan`）照常上报，会话就离开这个模式，不会自己回来。
-  - 这个模式下，审批请求里恰好有一个 `allow_once` 时直接选它，不调 `interactions.approve`，工具卡片照常显示。仍交给用户的：提问（`isQuestion`）、`kind` 为 `switch_mode` 的工具、没有 `allow_once` 或有多个的请求。多个 `allow_once` 是没被认出来的提问的答案；宿主工具的自动允许用同一个判断（`allowOnce`）。
+  - 这个模式下，审批请求里恰好有一个 `allow_once` 时直接选它，不调 `interactions.approve`，工具卡片照常显示。仍交给用户的：提问（`isQuestion`）、`kind` 为 `switch_mode` 的工具、没有 `allow_once` 或有多个的请求。多个 `allow_once` 是没被认出来的提问的答案。宿主工具的审批和 agy 自己工具的一样处理（3.9）。
   - `apply` 切进切出都返回 `applied`，不重启；agy 本来就在 `default` 时不发请求。切换时已经弹出的审批卡片留给用户。
   - 这是 Adapter 唯一替 agy 自己的工具决定审批的地方，偏离了"权限归 harness"。它和启动参数不等价：agy 用审批请求来问的都放行。启动参数下 agy 仍会拦的操作（更新日志提到系统命令黑名单、管理员要求复核的操作）如果也这样来问，同样会放行；这两种没有实测。agy 提供运行时可切的免审批模式后，换成它的。
 - **轮次**：每次 `session/prompt` 是一个 `origin: 'user'` 的轮次，结果的 `stopReason` 决定结局：`cancelled` 为 interrupted，`refusal` 为 failed，`max_tokens` / `max_turn_requests` 先发 `notice` 再 completed，请求出错为 failed。
@@ -321,13 +321,19 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - 必须带 `agent`：不带时不受「按会话开放工具」的限制。
   - 不传 `log`：在真实的模型步骤之外传它，会往会话日志里写没有对应调用的工具结果，会话重启后恢复不了。调用因此不进会话日志，卡片来自原生自己报告的工具调用。
   - 审批只能在这个会话有一轮开着时发起；原生调工具时 dsh 这边总有一轮开着，原生自己开的轮次也是。
-- **各 harness 怎么接**，原则都是原生自己不为这些工具询问，要不要问用户由 dsh 这边的策略决定：
-  - Claude Code：每个服务一个进程内的 MCP 服务（Agent SDK 的 `sdk` 类型），每次启动原生进程新建一份；工具名写进 `allowedTools`。Agent SDK 会在日志里提示一次这些工具不再经过 `canUseTool`，这是有意的。模型看到的名字是 `mcp__<服务>__<工具>`。
-  - Codex：`thread/start`、`thread/resume`、`thread/fork` 的 `config` 里加 `mcp_servers.<服务>`（`url`、`http_headers`、`default_tools_approval_mode: approve`），只对这个线程生效，不动用户自己的 `mcp_servers`。不设 `approve` 时，Codex 在 `auto` 模式下会为每次调用发 `mcpServer/elicitation/request`，而 Adapter 对它一律回 `decline`。
-  - Antigravity：`session/new`、`session/resume`、`session/load` 的 `mcpServers` 里按 HTTP 服务给出。agy 1.5.25 不声明 `mcpCapabilities`，但会去连按 URL 给的服务，所以不看这个能力。agy 调用 MCP 工具前会发权限请求，名字是 `mcp_<服务>_<工具>`；是宿主工具时 Adapter 直接选「允许本次」，不弹卡片。
+- **审批**：对原生来说宿主工具就是普通的 MCP 工具，和用户自己在 CLI 里接入一个 MCP 服务一样，没有预先放行。要不要问用户由原生的权限模式决定；问的时候和原生的其他审批一样走 `interactions.approve`，原生给出的"以后不再问"之类的选项照原样作为 choices 列出。调用到了 dsh 之后照常经过 dsh 的工具流水线（上一条），这一层不变。
+- **各 harness 怎么接**：
+  - Claude Code：每个服务一个进程内的 MCP 服务（Agent SDK 的 `sdk` 类型），每次启动原生进程新建一份，不写 `allowedTools`。模型看到的名字是 `mcp__<服务>__<工具>`。CLI 要问时调 `canUseTool`，`mcpServer.source` 是 `sdk`。
+    - 实测（Claude Code 2.1.328，Agent SDK 0.3.303）：`default`、`acceptEdits` 问，带 `suggestions`：一条 `addRules`，规则是这个工具名，`behavior: allow`，`destination: localSettings`；`plan` 问，不带 `suggestions`；`auto` 由分类器放行，不问；`bypassPermissions` 不问；`dontAsk`（插件不提供）直接拒绝。
+    - "以后不再问"（`rememberChoice`）：`mcp__` 开头的工具带了 `suggestions`、又没有 `suppressAlwaysAllowRule` 时，卡片多一个选项，标签写明规则和存放位置。选它时把 `suggestions` 原样作为 `updatedPermissions` 交回，`decisionClassification` 为 `user_permanent`，由 CLI 自己写进工作目录的 `.claude/settings.local.json`（实测写入后同一轮的第二次调用不再问），和终端里那个选项一样。其他工具不加这个选项：多一个选项会让审批从 dsh 审批面板换成提问卡片。
+  - Codex：`thread/start`、`thread/resume`、`thread/fork` 的 `config` 里加 `mcp_servers.<服务>`（`url`、`http_headers`），只对这个线程生效，不动用户自己的 `mcp_servers`，不设 `default_tools_approval_mode`。
+    - Codex 0.170 要问时发 `mcpServer/elicitation/request`：`mode: form`、空的 `requestedSchema`、`message`（"Allow the <服务> MCP server to run tool "<工具>"?"），`_meta` 里有 `codex_approval_kind: mcp_tool_call`、`tool_name`、`tool_description`、`tool_params`，以及 `persist`（`["session", "always"]`，只有一种时是字符串）。请求里没有条目 id；Codex 先发这个调用的 `item/started`（`mcpToolCall`）再问，`CodexEvents.claimMcpCall` 按服务和工具名取最早一个还开着、没被别的审批认领的调用，审批挂在它的卡片上。子代理线程的请求没有卡片，标题带 `Subagent ·`。
+    - 回答（`mcpApprovalOf`，照 Codex 源码 `core/src/mcp_tool_call.rs` 和实测）：允许回 `{ action: accept }`；"本会话内都允许"回 `{ action: accept, _meta: { persist: session } }`，线程记住，之后不再问；拒绝和关掉卡片回 `{ action: decline }`，工具以 "user rejected MCP tool call" 失败。`always` 让 Codex 把 `approval_mode = "approve"` 写进定义这个服务的 config.toml，宿主服务只在线程配置里，Codex 写不进去（之后按 `session` 处理），用户的 config.toml 里恰好有同名服务时还会写到那个服务上，所以宿主服务不列这个选项；用户自己配的服务照常列出。不是 `mcp_tool_call` 的 elicitation（MCP 服务自己的表单或链接）仍回 `decline`。
+    - 各模式实测（Codex 0.170，不设审批方式即 `auto`，工具不带 annotations）：只读、请求批准（`on-request` + 审批人 `user`）和 `untrusted` 都问；自动审核（审批人 `auto_review`）由审核子代理决定，不发给客户端；完全访问（`never` + `danger-full-access`）不问。`never` 加受限沙箱时 Codex 直接拒绝（插件的模式里没有这种组合）。Codex 关掉 `tool_call_mcp_elicitation` 功能时改用 `item/tool/requestUserInput` 提问，走已有的提问卡片。
+  - Antigravity：`session/new`、`session/resume`、`session/load` 的 `mcpServers` 里按 HTTP 服务给出。agy 1.5.25 不声明 `mcpCapabilities`，但会去连按 URL 给的服务，所以不看这个能力。agy 调用 MCP 工具前发权限请求（工具名 `mcp_<服务>_<工具>`，选项只有 `allow_once` 的 Allow 和 `reject_once` 的 Deny），和它的其他审批一样处理：跳过权限检查模式下直接允许，其余模式弹卡片。实测 agy 1.5.25 的 `default`、`accept-edits`、`auto`、`plan` 都问（`accept-edits`、`auto` 的审核结果是 `escalated`）；ACP 上没有"以后都允许"的选项。
 - **HTTP 端点**（`McpEndpoint`）：给不能在自己进程里放服务的 harness 用，第一次有会话需要时才开始监听，只听 `127.0.0.1` 的随机端口。每个原生会话一条不可猜的路径加一个 Bearer 密钥，两者不对就在解析请求之前拒绝；会话关闭时注销。无状态，每个请求单独应答，不提供服务端推送。
 - dsh 升级时核对：`ctx.tools.get(name, agent)` 和 `ctx.tools.execute` 的批量签名（0.2.2-rc.5 和 0.2.3-alpha.3 相同）；结果的 `content` 里文本块的形状。
-- 原生升级时核对：Codex `mcp_servers.<名字>` 的三个字段名；agy 给 MCP 工具起的名字；Agent SDK `sdk` 类型服务的 `instance`；agy 的审批请求是否还是一个 `allow_once` 加拒绝项，agy 是否有了自己的免审批模式（有了就去掉 `skip-permissions`）。
+- 原生升级时核对：Codex `mcp_servers.<名字>` 的两个字段名，MCP 工具审批的 elicitation 形状（`codex_approval_kind`、`tool_name`、`persist`）和回答方式，`item/started` 是否仍先于这个请求；Agent SDK `sdk` 类型服务的 `instance`，`canUseTool` 对 MCP 工具给的 `suggestions`；agy 的审批请求是否还是一个 `allow_once` 加拒绝项，agy 是否有了自己的免审批模式（有了就去掉 `skip-permissions`）。
 
 ## 4. Client
 
@@ -360,7 +366,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ## 5. 测试
 
-- `tests/host-tools.test.ts`：名单和会话作用域取交集、没有可交的工具时不建端口、只执行交出去的工具且失败以错误结果返回、配置校验；HTTP 端点用真实的 MCP 协议走一遍 `initialize`、`tools/list`、`tools/call`，并核对缺密钥、错密钥、错路径、会话关闭后的拒绝；三个 Adapter 各自把端口变成什么（Claude 的 `mcpServers` 和 `allowedTools`、Codex 的线程配置、Antigravity 的工具名和自动放行）。
+- `tests/host-tools.test.ts`：名单和会话作用域取交集、没有可交的工具时不建端口、只执行交出去的工具且失败以错误结果返回、配置校验；HTTP 端点用真实的 MCP 协议走一遍 `initialize`、`tools/list`、`tools/call`，并核对缺密钥、错密钥、错路径、会话关闭后的拒绝；三个 Adapter 各自把端口变成什么（Claude 只有 `mcpServers`、没有 `allowedTools`，Codex 的线程配置不带审批方式）；Claude 的"以后不再问"：只对带 `suggestions` 的 MCP 工具出现，`plan` 的无建议请求、`suppressAlwaysAllowRule`、内置工具不出现，选中时 `suggestions` 原样作为 `updatedPermissions` 交回；Codex 的 MCP 工具审批：按录下的真实请求映射标题、原因和选项，宿主服务不列 `always`、用户自己的服务列出，允许、本会话、拒绝各自的回答，`persist` 是字符串或缺省时的选项，不是审批的 elicitation 不认；会话里审批挂到按服务和工具名认领的调用上（两个同名调用依次认领），子代理的请求不挂卡片、标题带前缀，链接类 elicitation 仍回 `decline` 且不弹卡片；跳过权限检查只自动允许恰好一个 `allow_once` 的请求。`tests/antigravity.test.ts` 里另有一条：带宿主工具端口时 `session/new` 收到 HTTP 服务，宿主工具的审批在 `default` 下弹卡片，在跳过权限检查下直接允许。
 - `tests/bridge.test.ts`、`tests/review.test.ts`、`tests/steer.test.ts`：Fake harness 加安装版 agent-loop / token-meter / tool-todo / native 工具注册表的内存组合，会话从全局默认模型起步、由 Route 选回隐藏 provider，只通过 Interface 断言。覆盖排序、每步用量、notice 步骤、插话、取消、续跑、连续无工具调用、停止后发送、停止后原生执行插话、准备期间取消、token 唯一、分叉校验、模式同步、任务清单。
 - `tests/route.test.ts`：创建即路由且不带推理等级、空白会话切入原生预设立即路由、切出恢复原选择、再切入、换到另一个 harness 预设不带走模型、切出后发消息走普通模型、内存没有原选择时退回创建时的模型、`/model`（含轮次中途）被改回、活会话与冷会话换模型、存储模型从下一步生效、兜底失败不发给别的模型。测试组合的 `harnessOf` 跟随可切换的预设。
 - `tests/runtime.test.ts`：原生会话在 `cwd` 依赖给出的目录打开（而不是会话头的项目目录），存储记下最近一次打开的目录；分叉按继承到的回答的消息 id 找检查点（记它的会话和分叉无关也找得到）、没有会话记过这条回答时是新上下文并带提示、回答之后还有对话事件时不分叉、别的 harness 的回答不分叉；旧检查点没有消息 id 时按工厂记下的 `forkedFrom` 分叉；提交轮次时检查点带上消息 id。

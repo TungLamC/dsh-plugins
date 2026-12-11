@@ -187,15 +187,56 @@ export class CodexHarness {
 }
 /**
  * Host tools as thread-scoped MCP servers. Each key adds one server and leaves
- * the user's own `mcp_servers` alone. `approve` keeps Codex from asking about
- * these tools: whether a call needs the user is the host's decision, and the
- * app-server client declines every MCP approval it is asked for.
+ * the user's own `mcp_servers` alone. No approval mode is set: they are MCP
+ * tools like any other, and Codex's approval policy decides whether a call
+ * asks (`mcpApprovalOf`).
  */
 export function hostServers(servers, http) {
-    return Object.fromEntries(servers.map((server) => [
-        `mcp_servers.${server.name}`,
-        { url: http.url(server.name), http_headers: http.headers, default_tools_approval_mode: 'approve' },
-    ]));
+    return Object.fromEntries(servers.map((server) => [`mcp_servers.${server.name}`, { url: http.url(server.name), http_headers: http.headers }]));
+}
+/** The longer approvals Codex offers for an MCP tool call, by their `_meta.persist` names. */
+const MCP_PERSIST = {
+    session: { label: 'Allow for this session / 本会话内都允许' },
+    always: {
+        label: 'Always allow this tool / 以后都允许这个工具',
+        description: 'Codex saves approval_mode = "approve" for it in config.toml / Codex 把它的 approval_mode = "approve" 写进 config.toml',
+    },
+};
+/**
+ * How Codex asks before an MCP tool call: `mcpServer/elicitation/request` with
+ * `_meta.codex_approval_kind: mcp_tool_call` and an empty form (seen on Codex
+ * 0.170). Accepting allows the call once; `_meta.persist` in the answer picks
+ * one of the longer approvals the request lists. `session` is remembered by the
+ * thread. `always` makes Codex write the rule into the config.toml that defines
+ * the server, so it is not offered for a host server: those exist only in the
+ * thread's config, Codex cannot save the rule for them, and a server of the
+ * same name in the user's config.toml would get it instead. Any other
+ * elicitation (an MCP server's own form or link) is not an approval.
+ */
+export function mcpApprovalOf(params, hostServers) {
+    const meta = object(params._meta);
+    if (text(meta.codex_approval_kind) !== 'mcp_tool_call')
+        return undefined;
+    const server = text(params.serverName);
+    const tool = text(meta.tool_name);
+    const offered = (Array.isArray(meta.persist) ? meta.persist : [meta.persist]).map(text);
+    const choices = offered
+        .filter((persist) => MCP_PERSIST[persist] && !(persist === 'always' && hostServers.has(server)))
+        .map((persist) => ({ id: persist, ...MCP_PERSIST[persist] }));
+    return {
+        server,
+        tool,
+        request: {
+            title: `${server} · ${tool}`,
+            reason: text(params.message),
+            ...(choices.length ? { choices } : {}),
+        },
+        decide: (decision) => decision.kind === 'allow'
+            ? { action: 'accept' }
+            : decision.kind === 'choice' && choices.some((choice) => choice.id === decision.id)
+                ? { action: 'accept', _meta: { persist: decision.id } }
+                : { action: 'decline' },
+    };
 }
 class CodexSession {
     events = new Channel();
@@ -208,6 +249,8 @@ class CodexSession {
     threadId;
     activeTurn;
     mapper = new CodexEvents();
+    /** Numbers the MCP approvals that have no card of their own (a subagent's). */
+    mcpAsks = 0;
     pendingInputs = [];
     steers = new SteerLedger();
     children = new CodexChildren();
@@ -560,8 +603,15 @@ class CodexSession {
                 answers: Object.fromEntries(answer.answers.map((item) => [item.id, { answers: [...item.selected, ...(item.custom ? [item.custom] : [])] }])),
             };
         }
-        if (method === 'mcpServer/elicitation/request')
-            return { action: 'decline' };
+        if (method === 'mcpServer/elicitation/request') {
+            const offer = mcpApprovalOf(params, new Set(this.ports.tools?.servers.map((server) => server.name)));
+            if (!offer)
+                return { action: 'decline' };
+            // Codex starts the call's item before it asks, so its card is up; a subagent's call has none here.
+            const tool = (!subagent && this.mapper.claimMcpCall(offer.server, offer.tool)) || `mcp-approval-${++this.mcpAsks}`;
+            const decision = await this.ports.interactions.approve({ ...offer.request, tool, title: `${prefix}${offer.request.title}` }, signal);
+            return offer.decide(decision);
+        }
         throw new Error(`Unsupported Codex request: ${method}`);
     }
 }

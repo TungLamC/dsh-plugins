@@ -16,6 +16,7 @@ import { link, type AcpLink, type Connector } from '../src/host/harness/antigrav
 import type {
   ApprovalDecision,
   ApprovalRequest,
+  HostTools,
   Interactions,
   NativeEvent,
   NativeSession,
@@ -225,7 +226,7 @@ class Asked implements Interactions {
   }
 }
 
-function setup(options: { nativeQuietMs?: number } = {}) {
+function setup(options: { nativeQuietMs?: number; tools?: HostTools } = {}) {
   const agy = new FakeAgy()
   const harness = new AntigravityHarness({ connect: agy.connector(), nativeQuietMs: options.nativeQuietMs ?? 30 })
   const asked = new Asked()
@@ -234,7 +235,12 @@ function setup(options: { nativeQuietMs?: number } = {}) {
   const open = (overrides: Partial<OpenRequest> = {}) =>
     harness.open(
       { dshSessionId: 'dsh-1', cwd: '/work', origin: { kind: 'new' }, settings: {}, ...overrides },
-      { interactions: asked, signal: lifetime.signal, log: (message) => logs.push(message) },
+      {
+        interactions: asked,
+        signal: lifetime.signal,
+        log: (message) => logs.push(message),
+        ...(options.tools ? { tools: options.tools } : {}),
+      },
     )
   return { agy, harness, asked, logs, open, close: () => harness.close() }
 }
@@ -544,6 +550,42 @@ test('skip-permissions leaves to the user a question, a mode switch and anything
   assert.deepEqual(asked.approvals.map((request) => request.tool), ['m1', 'c3', 'c4'])
   assert.deepEqual(answers.map(picked), ['b', 'no', 'cancelled', 'no'])
   await close()
+})
+
+/** One host server with one tool, served at a fixed loopback address. */
+const NOTES: HostTools = {
+  servers: [{ name: 'notes', tools: [{ name: 'notes_add', description: 'Add a note.', inputSchema: { type: 'object' } }] }],
+  call: async () => ({ text: 'added', isError: false }),
+  http: async () => ({ url: (name) => `http://127.0.0.1:1/x/${name}`, headers: { Authorization: 'Bearer s' } }),
+  close: () => {},
+}
+
+test('a host tool is one of agy\'s MCP tools: it asks like any other, and skip-permissions allows it', async () => {
+  for (const mode of ['default', 'skip-permissions']) {
+    const { agy, asked, open, close } = setup({ tools: NOTES })
+    const answers: RequestPermissionResponse[] = []
+    agy.script = async (run) => {
+      // What agy 1.5.25 sends before it calls an MCP tool.
+      await run.update({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'Run mcp_notes_notes_add', kind: 'other', status: 'pending' })
+      answers.push(await run.permission('c1', ALLOW_OR_DENY))
+      return { stopReason: 'end_turn' }
+    }
+    asked.decide = async () => ({ kind: 'deny' })
+    const session = await open({ settings: { mode } })
+    await session.send(input('u1', 'note it'), 'turn')
+    await until(session, turnEnd)
+    assert.deepEqual(agy.calls.find((call) => call.method === 'session/new')!.params.mcpServers, [
+      { type: 'http', name: 'notes', url: 'http://127.0.0.1:1/x/notes', headers: [{ name: 'Authorization', value: 'Bearer s' }] },
+    ])
+    if (mode === 'default') {
+      assert.deepEqual(asked.approvals.map((request) => request.tool), ['c1'])
+      assert.deepEqual(answers.map(picked), ['no'])
+    } else {
+      assert.equal(asked.approvals.length, 0)
+      assert.deepEqual(answers.map(picked), ['yes'])
+    }
+    await close()
+  }
 })
 
 test('skip-permissions switches on and off at once; a mode agy switches to by itself ends it', async () => {

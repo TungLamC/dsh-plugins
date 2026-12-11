@@ -3,7 +3,7 @@
  * session, driving the locally installed `claude` executable.
  */
 import { randomUUID } from 'node:crypto';
-import { query } from '@anthropic-ai/claude-agent-sdk';
+import { query, } from '@anthropic-ai/claude-agent-sdk';
 import { boundOutput } from "../../../shared/activity.js";
 import { count, list, object, text } from "../../../shared/types.js";
 import { Channel } from "../channel.js";
@@ -247,15 +247,48 @@ export class ClaudeHarness {
 }
 /**
  * Host tools as servers inside this process, one fresh instance per native
- * process. Listing them in `allowedTools` keeps Claude Code from asking about
- * them: whether a call needs the user is the host's decision.
+ * process. They are MCP tools like any other: Claude Code's permission mode
+ * decides whether a call asks, and the ask reaches `canUseTool`.
  */
 export function hostServers(tools) {
     if (!tools)
         return {};
     return {
         mcpServers: Object.fromEntries(tools.servers.map((server) => [server.name, { type: 'sdk', name: server.name, instance: mcpServer(server, tools.call) }])),
-        allowedTools: tools.servers.flatMap((server) => server.tools.map((tool) => `mcp__${server.name}__${tool.name}`)),
+    };
+}
+/** Where Claude Code keeps a rule it is told to save, as its prompt in the terminal says it. */
+const RULE_PLACES = {
+    localSettings: { en: 'in this project', zh: '在这个项目里', file: '.claude/settings.local.json' },
+    projectSettings: { en: 'in this project', zh: '在这个项目里', file: '.claude/settings.json' },
+    userSettings: { en: 'in every project', zh: '在所有项目里', file: '~/.claude/settings.json' },
+    session: { en: 'in this session', zh: '在本会话里' },
+    cliArg: { en: 'in this session', zh: '在本会话里' },
+};
+/**
+ * Claude Code's own "don't ask again" for an MCP tool. It comes as the rules
+ * Claude Code suggests (for an MCP tool: allow it in the working directory's
+ * `.claude/settings.local.json`, as the terminal prompt offers); Claude Code
+ * saves them itself once they come back as `updatedPermissions`. Other tools
+ * keep dsh's plain allow / deny, since any extra choice moves an approval from
+ * dsh's approval panel to a question card.
+ */
+export function rememberChoice(name, context) {
+    const updates = context.suggestions ?? [];
+    if (!name.startsWith('mcp__') || context.suppressAlwaysAllowRule || !updates.length)
+        return;
+    const rules = updates.flatMap((update) => update.type === 'addRules' && update.behavior === 'allow'
+        ? update.rules.map((rule) => (rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName))
+        : []);
+    const place = RULE_PLACES[updates[0].destination] ?? RULE_PLACES.session;
+    const what = rules.length ? ` ${rules.join(', ')}` : '';
+    return {
+        choice: {
+            id: 'remember',
+            label: `Allow, and don't ask again for${what} ${place.en} / 允许，并且${place.zh}不再询问${what}`,
+            ...(place.file ? { description: `Claude Code saves this to ${place.file} / Claude Code 把它写进 ${place.file}` } : {}),
+        },
+        updates,
     };
 }
 class ClaudeSession {
@@ -819,13 +852,22 @@ class ClaudeSession {
                 interrupt: true,
             };
         }
+        const remember = rememberChoice(name, context);
         const decision = await this.ports.interactions.approve({
             tool: context.toolUseID,
             title: context.title || name,
             reason: [context.description, context.decisionReason].filter(Boolean).join('\n'),
+            ...(remember ? { choices: [remember.choice] } : {}),
         }, signal);
         if (decision.kind === 'allow')
             return { behavior: 'allow', updatedInput: input };
+        if (decision.kind === 'choice' && remember && decision.id === remember.choice.id)
+            return {
+                behavior: 'allow',
+                updatedInput: input,
+                updatedPermissions: remember.updates,
+                decisionClassification: 'user_permanent',
+            };
         return {
             behavior: 'deny',
             message: (decision.kind === 'deny' && decision.message) || 'The user denied this action.',

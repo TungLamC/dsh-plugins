@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { Agent, request } from 'node:http'
 import { test } from 'vitest'
-import { hostServers as claudeServers } from '../src/host/harness/claude/index.ts'
-import { hostServers as codexServers } from '../src/host/harness/codex/index.ts'
+import { ClaudeHarness, hostServers as claudeServers, rememberChoice } from '../src/host/harness/claude/index.ts'
+import { CodexHarness, hostServers as codexServers, mcpApprovalOf } from '../src/host/harness/codex/index.ts'
 import { McpEndpoint } from '../src/host/harness/mcp.ts'
-import type { HostToolResult } from '../src/host/harness/types.ts'
+import type { ApprovalDecision, ApprovalRequest, HostToolResult, Interactions } from '../src/host/harness/types.ts'
 import { checkHostTools, hostTools, selectServers, type HostToolSource } from '../src/host/host-tools.ts'
 
 /** A session whose scope has `notes_add` and `notes_list`, and records what runs. */
@@ -137,28 +137,182 @@ test('the endpoint answers MCP over loopback HTTP, and only with the session sec
   }
 })
 
-test('Claude Code gets one in-process server per group and is told not to ask about its tools', () => {
+/** What Claude Code 2.1.328 suggests when it asks about an MCP tool in `default` or `acceptEdits`. */
+const CLAUDE_SUGGESTIONS = [
+  { type: 'addRules' as const, rules: [{ toolName: 'mcp__notes__notes_add' }], behavior: 'allow' as const, destination: 'localSettings' as const },
+]
+
+/** Interactions that record approvals and answer them with `decide`. */
+function recording(decide: (request: ApprovalRequest) => ApprovalDecision) {
+  const approvals: ApprovalRequest[] = []
+  const interactions: Interactions = {
+    approve: async (request) => {
+      approvals.push(request)
+      return decide(request)
+    },
+    ask: async () => ({ answers: [] }),
+    reviewPlan: async () => 'approve',
+  }
+  return { approvals, interactions }
+}
+
+test('Claude Code gets one in-process server per group, and nothing approves its tools in advance', () => {
   assert.deepEqual(claudeServers(undefined), {})
   const tools = hostTools({ groups: { notes: ['notes_add'], more: ['notes_list'] }, source: source(), endpoint: new McpEndpoint(), log: () => {} })!
   const options = claudeServers(tools)
+  assert.deepEqual(Object.keys(options), ['mcpServers'], 'no allowedTools')
   assert.deepEqual(Object.keys(options.mcpServers!), ['notes', 'more'])
   assert.equal((options.mcpServers!.notes as { type: string }).type, 'sdk')
-  assert.deepEqual(options.allowedTools, ['mcp__notes__notes_add', 'mcp__more__notes_list'])
   assert.notEqual((claudeServers(tools).mcpServers!.notes as { instance: unknown }).instance, (options.mcpServers!.notes as { instance: unknown }).instance)
 })
 
-test('Codex gets each group as a thread-scoped server it never asks about', () => {
+test('an MCP tool Claude Code asks about offers its own "don\'t ask again"; other tools and plain asks do not', () => {
+  const remember = rememberChoice('mcp__notes__notes_add', { suggestions: CLAUDE_SUGGESTIONS })!
+  assert.equal(remember.choice.id, 'remember')
+  assert.match(remember.choice.label, /don't ask again for mcp__notes__notes_add in this project/)
+  assert.match(remember.choice.label, /在这个项目里不再询问 mcp__notes__notes_add/)
+  assert.match(remember.choice.description!, /\.claude\/settings\.local\.json/)
+  assert.equal(remember.updates, CLAUDE_SUGGESTIONS, 'the suggestions go back unchanged')
+  assert.match(
+    rememberChoice('mcp__notes__notes_add', { suggestions: [{ ...CLAUDE_SUGGESTIONS[0]!, destination: 'session' }] })!.choice.label,
+    /in this session/,
+  )
+  // Plan mode asks without suggestions; a rule Claude Code says would grant too much is not offered.
+  assert.equal(rememberChoice('mcp__notes__notes_add', {}), undefined)
+  assert.equal(rememberChoice('mcp__notes__notes_add', { suggestions: CLAUDE_SUGGESTIONS, suppressAlwaysAllowRule: true }), undefined)
+  // Built-in tools keep dsh's own allow / deny.
+  assert.equal(rememberChoice('Bash', { suggestions: [{ ...CLAUDE_SUGGESTIONS[0]!, rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }] }] }), undefined)
+})
+
+test('Claude Code asks about a host tool through the approval card; "don\'t ask again" hands its rules back', async () => {
+  const answers: ApprovalDecision[] = [{ kind: 'choice', id: 'remember' }, { kind: 'allow' }, { kind: 'deny' }]
+  const { approvals, interactions } = recording(() => answers.shift()!)
+  const harness = new ClaudeHarness({ command: 'claude', resolveVariable: async () => undefined })
+  const session = (await harness.open(
+    { dshSessionId: 'session-x', cwd: '/tmp', origin: { kind: 'new' }, settings: {} },
+    { interactions, signal: new AbortController().signal, log: () => {} },
+  )) as unknown as { permission(name: string, input: Record<string, unknown>, context: Record<string, unknown>): Promise<Record<string, unknown>> }
+  const context = (id: string) => ({ signal: new AbortController().signal, toolUseID: id, suggestions: CLAUDE_SUGGESTIONS, mcpServer: { name: 'notes', source: 'sdk' } })
+  assert.deepEqual(await session.permission('mcp__notes__notes_add', { text: 'a' }, context('t1')), {
+    behavior: 'allow',
+    updatedInput: { text: 'a' },
+    updatedPermissions: CLAUDE_SUGGESTIONS,
+    decisionClassification: 'user_permanent',
+  })
+  assert.deepEqual(await session.permission('mcp__notes__notes_add', { text: 'b' }, context('t2')), { behavior: 'allow', updatedInput: { text: 'b' } })
+  assert.equal((await session.permission('mcp__notes__notes_add', { text: 'c' }, context('t3'))).behavior, 'deny')
+  assert.deepEqual(approvals[0], {
+    tool: 't1',
+    title: 'mcp__notes__notes_add',
+    reason: '',
+    choices: [rememberChoice('mcp__notes__notes_add', { suggestions: CLAUDE_SUGGESTIONS })!.choice],
+  })
+  await harness.close()
+})
+
+test('Codex gets each group as a thread-scoped server with no approval mode of its own', () => {
   const http = { url: (name: string) => `http://127.0.0.1:1/x/${name}`, headers: { Authorization: 'Bearer s' } }
   assert.deepEqual(codexServers([{ name: 'notes', tools: [] }], http), {
-    'mcp_servers.notes': { url: 'http://127.0.0.1:1/x/notes', http_headers: { Authorization: 'Bearer s' }, default_tools_approval_mode: 'approve' },
+    'mcp_servers.notes': { url: 'http://127.0.0.1:1/x/notes', http_headers: { Authorization: 'Bearer s' } },
   })
 })
 
-test('Antigravity runs a host tool without its own card, and still asks about everything else', async () => {
-  const { allowOnce, hostToolNames } = await import('../src/host/harness/antigravity/permission.ts')
+/** The request Codex 0.170 sends before an MCP tool call it has to ask about, as recorded. */
+function elicitation(server: string, extra: Record<string, unknown> = {}) {
+  return {
+    threadId: 'main',
+    turnId: 'turn-1',
+    serverName: server,
+    mode: 'form',
+    _meta: {
+      codex_approval_kind: 'mcp_tool_call',
+      persist: ['session', 'always'],
+      tool_name: 'notes_add',
+      tool_description: 'Add a note.',
+      tool_params: {},
+      tool_params_display: [],
+    },
+    message: `Allow the ${server} MCP server to run tool "notes_add"?`,
+    requestedSchema: { type: 'object', properties: {} },
+    ...extra,
+  }
+}
+
+test('a Codex MCP tool approval becomes an approval card with the longer approvals Codex can keep', () => {
+  const host = new Set(['notes'])
+  const offer = mcpApprovalOf(elicitation('notes'), host)!
+  assert.deepEqual([offer.server, offer.tool], ['notes', 'notes_add'])
+  assert.deepEqual(offer.request, {
+    title: 'notes · notes_add',
+    reason: 'Allow the notes MCP server to run tool "notes_add"?',
+    choices: [{ id: 'session', label: 'Allow for this session / 本会话内都允许' }],
+  })
+  assert.deepEqual(offer.decide({ kind: 'allow' }), { action: 'accept' })
+  assert.deepEqual(offer.decide({ kind: 'choice', id: 'session' }), { action: 'accept', _meta: { persist: 'session' } })
+  assert.deepEqual(offer.decide({ kind: 'choice', id: 'always' }), { action: 'decline' }, 'not offered for a host server')
+  assert.deepEqual(offer.decide({ kind: 'deny', message: 'no' }), { action: 'decline' })
+  // A server from the user's own config can keep the rule for good.
+  const own = mcpApprovalOf(elicitation('docs'), host)!
+  assert.deepEqual(own.request.choices?.map((choice) => choice.id), ['session', 'always'])
+  assert.deepEqual(own.decide({ kind: 'choice', id: 'always' }), { action: 'accept', _meta: { persist: 'always' } })
+  // Codex lists a single longer approval as a plain string, and may list none.
+  const single = elicitation('notes')
+  single._meta = { ...single._meta, persist: 'session' as never }
+  assert.deepEqual(mcpApprovalOf(single, host)!.request.choices?.map((choice) => choice.id), ['session'])
+  const none = elicitation('notes')
+  none._meta = { ...none._meta, persist: undefined as never }
+  assert.equal(mcpApprovalOf(none, host)!.request.choices, undefined)
+  // An MCP server's own form is not an approval.
+  assert.equal(mcpApprovalOf({ serverName: 'notes', mode: 'form', message: 'Your name?', requestedSchema: {} }, host), undefined)
+})
+
+test('a Codex session asks about its MCP tool call on that call\'s card, a subagent\'s without one', async () => {
+  const answers: ApprovalDecision[] = [{ kind: 'choice', id: 'session' }, { kind: 'deny' }, { kind: 'allow' }]
+  const { approvals, interactions } = recording(() => answers.shift()!)
   const tools = hostTools({ groups: { notes: ['notes_add'] }, source: source(), endpoint: new McpEndpoint(), log: () => {} })!
-  assert.deepEqual([...hostToolNames(tools)], ['mcp_notes_notes_add'])
-  assert.deepEqual([...hostToolNames(undefined)], [])
+  const harness = new CodexHarness({ command: 'codex' })
+  const session = (await harness.open(
+    { dshSessionId: 'session-x', cwd: '/tmp', origin: { kind: 'new' }, settings: {} },
+    { interactions, tools, signal: new AbortController().signal, log: () => {} },
+  )) as unknown as {
+    threadId: string
+    notification(method: string, params: Record<string, unknown>): void
+    serverRequest(method: string, params: Record<string, unknown>, signal: AbortSignal): Promise<unknown>
+    close(): Promise<void>
+  }
+  session.threadId = 'main'
+  const call = (id: string) => ({ type: 'mcpToolCall', id, server: 'notes', tool: 'notes_add', status: 'inProgress', arguments: {} })
+  session.notification('item/started', { threadId: 'main', turnId: 'turn-1', item: call('exec-1') })
+  session.notification('item/started', { threadId: 'main', turnId: 'turn-1', item: call('exec-2') })
+  const signal = new AbortController().signal
+  assert.deepEqual(await session.serverRequest('mcpServer/elicitation/request', elicitation('notes'), signal), {
+    action: 'accept',
+    _meta: { persist: 'session' },
+  })
+  assert.deepEqual(await session.serverRequest('mcpServer/elicitation/request', elicitation('notes'), signal), { action: 'decline' })
+  assert.deepEqual(await session.serverRequest('mcpServer/elicitation/request', elicitation('notes', { threadId: 'child' }), signal), {
+    action: 'accept',
+  })
+  assert.deepEqual(
+    approvals.map((request) => [request.tool, request.title]),
+    [
+      ['exec-1', 'notes · notes_add'],
+      ['exec-2', 'notes · notes_add'],
+      ['mcp-approval-1', 'Subagent · notes · notes_add'],
+    ],
+  )
+  // Anything else that asks through elicitation is still declined, without a card.
+  assert.deepEqual(
+    await session.serverRequest('mcpServer/elicitation/request', { threadId: 'main', serverName: 'notes', mode: 'url', url: 'https://x', message: 'Sign in' }, signal),
+    { action: 'decline' },
+  )
+  assert.equal(approvals.length, 3)
+  await session.close()
+  tools.close()
+})
+
+test('skip-permissions allows by itself only a request with exactly one allow-once option', async () => {
+  const { allowOnce } = await import('../src/host/harness/antigravity/permission.ts')
   const request = (kinds: string[]) =>
     ({ sessionId: 's', toolCall: { toolCallId: 'call_1' }, options: kinds.map((kind, index) => ({ optionId: `o${index}`, name: kind, kind })) }) as never
   assert.deepEqual(allowOnce(request(['reject_once', 'allow_once', 'allow_always'])), { outcome: { outcome: 'selected', optionId: 'o1' } })
