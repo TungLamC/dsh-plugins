@@ -312,7 +312,7 @@ let NativeHarness = (() => {
                 command: (agent, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
                 image,
                 file,
-                control: async (agent, argument) => (await this.native(agent, harness, argument)).text,
+                control: (agent, argument) => this.native(agent, harness, argument),
                 selectModel: (agent, selection) => void this.select(agent.id, { model: selection.model, ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {}) }).catch((error) => log(`model pick: ${String(error)}`)),
                 contextWindow: (model, window) => this.catalogs.noteWindow(harness, model, window),
                 saveRef: (agent, ref) => this.runtime.saveRef(agent.id, harness, ref),

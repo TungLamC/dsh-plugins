@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
-import { namesValue, nativeArgument, nativeCommand, type Choices, type NativeCommandDeps } from '../src/host/native-command.ts'
+import { leadingNative, namesValue, nativeArgument, nativeCommand, type Choices, type NativeCommandDeps } from '../src/host/native-command.ts'
 import type { HarnessSettings, ModelOption, SelectOutcome, SettingsChange } from '../src/shared/types.ts'
 
 const text = (value: string) => [{ type: 'text' as const, text: value }]
@@ -22,6 +22,20 @@ test('other messages are not the command', () => {
   assert.equal(nativeArgument({ content: text('/native'), source: { kind: 'session-reference' } }), undefined)
   assert.equal(nativeArgument({ content: text('/native'), source: { kind: 'agent-message', form: 'relay' } }), undefined)
   assert.equal(nativeArgument({ content: [], source: { kind: 'user' } }), undefined)
+})
+
+test('the /native lines a text leads with are split from what follows', () => {
+  assert.deepEqual(leadingNative('/native model fable high\n/native mode plan\ncheck the release\nthen report'), {
+    setup: ['model fable high', 'mode plan'],
+    rest: 'check the release\nthen report',
+  })
+  // Blank lines before and between the lines are skipped; a bare line has an empty argument.
+  assert.deepEqual(leadingNative('\n  /NATIVE effort max \r\n\n/native\n\n/review the totals\n'), { setup: ['effort max', ''], rest: '/review the totals' })
+  // Only the lines on top count: a later one is the text's own.
+  assert.deepEqual(leadingNative('check the release\n/native model fable'), { setup: [], rest: 'check the release\n/native model fable' })
+  assert.deepEqual(leadingNative('/natives model fable'), { setup: [], rest: '/natives model fable' })
+  assert.deepEqual(leadingNative('/native model fable'), { setup: ['model fable'], rest: '' })
+  assert.deepEqual(leadingNative(''), { setup: [], rest: '' })
 })
 
 const models: ModelOption[] = [

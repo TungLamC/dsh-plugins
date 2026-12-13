@@ -2,19 +2,50 @@
 import { fileHandleText } from '@deepseek-ai/dsh-llm';
 import { object } from "../../shared/types.js";
 /**
- * User input is what a person or a peer session typed, plus the snapshot of
- * sessions the user `@`-referenced, which dsh attaches right behind the
- * message as background for the model. Other producer-owned context
- * (notices, approvals, skill catalogs, model-switch markers, runtime context)
- * is never an instruction to the native harness.
+ * User input is what a person or a peer session typed, a task the person
+ * scheduled, plus the snapshot of sessions the user `@`-referenced, which dsh
+ * attaches right behind the message as background for the model. Other
+ * producer-owned context (notices, approvals, skill catalogs, model-switch
+ * markers, runtime context) is never an instruction to the native harness.
  */
 export function isForwardable(source) {
     const value = object(source);
     if (value.kind === undefined || value.kind === 'user' || value.kind === 'user-rpc')
         return true;
-    if (value.kind === 'session-reference')
+    if (value.kind === 'session-reference' || value.kind === 'schedule')
         return true;
     return value.kind === 'agent-message' && value.form === 'relay';
+}
+/** Whether dsh's Schedule delivered this message: the reminder of a task that came due. */
+export function isScheduled(source) {
+    return object(source).kind === 'schedule';
+}
+const REMINDER = '[SCHEDULE REMINDER]';
+const REMINDER_PROMPT = 'reminder_prompt_json: ';
+/**
+ * The instruction of the task a scheduled message reminds of: what the person
+ * wrote as the task, without dsh's framing around it. Undefined when the
+ * content is not one reminder as dsh's Schedule frames it (first line the
+ * marker, last line the instruction as a JSON string): several tasks that
+ * came due together share one message of another shape, a reminder that
+ * carries a source's observation ends with that instead, and a later dsh may
+ * frame it differently. Such a message is user input all the same and goes to
+ * the harness as dsh wrote it.
+ */
+export function scheduledPrompt(content) {
+    if (!content.length || content.some((block) => block.type !== 'text'))
+        return undefined;
+    const lines = content.map((block) => (block.type === 'text' ? block.text : '')).join('').split('\n');
+    const last = lines.at(-1);
+    if (lines.length < 2 || lines[0] !== REMINDER || !last.startsWith(REMINDER_PROMPT))
+        return undefined;
+    try {
+        const prompt = JSON.parse(last.slice(REMINDER_PROMPT.length));
+        return typeof prompt === 'string' ? prompt : undefined;
+    }
+    catch {
+        return undefined;
+    }
 }
 /** User messages after the latest assistant message, in order. */
 export function pendingInputs(messages) {

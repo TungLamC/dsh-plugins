@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { renderReminderFraming } from '@deepseek-ai/dsh-schedule'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { NativeEvent } from '../src/host/harness/types.ts'
 import { ACTIVITY_TOOL } from '../src/shared/activity.ts'
@@ -94,6 +96,27 @@ test('a notice-only step does not reach the native harness', async () => {
     assert.equal(w.fake.sessions[0]!.sent.length, 1)
     const last = assistantTurns(w.events).at(-1)
     assert.deepEqual(last?.content, [])
+  } finally {
+    await w.close()
+  }
+})
+
+test('a scheduled task reaches the native harness as dsh wrote it', async () => {
+  const w = await world((session, input) => {
+    session.emit(
+      { type: 'turn-start', turn: 't1', origin: 'user', inputIds: [input.id] },
+      { type: 'call-start', call: 'c1' },
+      { type: 'delta', call: 'c1', block: 'text', key: 'm', text: 'ok' },
+      { type: 'call-end', call: 'c1' },
+      { type: 'turn-end', turn: 't1', outcome: 'completed' },
+    )
+  })
+  try {
+    // This path does not answer `/native` in messages, so a task's lines stay inside dsh's framing.
+    const text = renderReminderFraming({ id: 'schedule-1' as never, prompt: '/native model fable\ncheck the release notes', scheduledAt: '2026-12-13T01:00:00.000Z' })
+    w.agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'schedule' } as never }))
+    await w.idle()
+    assert.deepEqual(w.fake.sessions[0]!.sent.map(({ input }) => input.text), [text])
   } finally {
     await w.close()
   }

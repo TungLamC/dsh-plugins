@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { renderRecurringReminderBatchFraming, renderReminderFraming } from '@deepseek-ai/dsh-schedule'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { FakeScript } from '../src/host/harness/fake.ts'
 import type { NativeEvent, NativeRetry } from '../src/host/harness/types.ts'
@@ -207,7 +208,7 @@ test('a /native message is answered by the host and never reaches the harness', 
   const w = await agentWorld(reply(), {
     control: async (_agent, argument) => {
       asked.push(argument)
-      return 'model fable'
+      return { kind: 'success', text: 'model fable' }
     },
   })
   try {
@@ -233,7 +234,7 @@ test('a /native message is answered by the host and never reaches the harness', 
 })
 
 test('a /native line that comes with ordinary input is answered, and the rest goes to the harness', async () => {
-  const w = await agentWorld(reply(), { control: async () => 'model fable' })
+  const w = await agentWorld(reply(), { control: async () => ({ kind: 'success', text: 'model fable' }) })
   try {
     w.agent.inject(createUserMessage({ content: [{ type: 'text', text: '/native model fable' }], source: { kind: 'user' } }))
     w.send('hello')
@@ -274,7 +275,7 @@ test('a /native line steered into a running turn waits and gets a turn of its ow
           { type: 'turn-end', turn: 't1', outcome: 'completed' },
         )
     },
-    { control: async (_agent, argument) => `switched: ${argument}` },
+    { control: async (_agent, argument) => ({ kind: 'success', text: `switched: ${argument}` }) },
   )
   try {
     w.send('start')
@@ -313,6 +314,175 @@ test('a /native line whose handler fails still answers, with the failure', async
     assert.deepEqual(texts(w.events), ['/native: the catalog is gone\n\n'])
     assert.deepEqual(w.errors, [])
     assert.equal(shape(w.events).at(-1), 'turn/end 1 completed')
+  } finally {
+    await w.close()
+  }
+})
+
+/** A task's reminder as dsh's Schedule delivers it: its own framing, with `followup`. */
+const scheduled = (text: string) => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'schedule' } as never })
+const reminder = (prompt: string) =>
+  scheduled(renderReminderFraming({ id: 'schedule-1' as never, prompt, scheduledAt: '2026-12-13T01:00:00.000Z' }))
+
+test('a scheduled task reaches the harness as its instruction; dsh keeps the reminder as written', async () => {
+  const w = await agentWorld(reply())
+  try {
+    const sent = reminder('/review the totals\nand report')
+    w.agent.followup(sent)
+    await w.idle()
+    assert.deepEqual(w.fake.sessions[0]!.sent.map(({ input, mode }) => [mode, input.id, input.text]), [['turn', sent.id, '/review the totals\nand report']])
+    const shown = w.events.find((event) => event.type === 'user/message')
+    assert.deepEqual(shown?.type === 'user/message' && [shown.data.source.kind, shown.data.content], ['schedule', sent.content])
+    assert.deepEqual(texts(w.events), ['re: /review the totals\nand report'])
+    assert.equal(shape(w.events).at(-1), 'turn/end 1 completed')
+    assert.deepEqual(w.errors, [])
+  } finally {
+    await w.close()
+  }
+})
+
+test('the /native lines a scheduled task leads with run before the harness is opened', async () => {
+  const order: string[] = []
+  const w = await agentWorld(
+    (session, input, mode) => {
+      order.push(`sent: ${input.text}`)
+      reply()(session, input, mode)
+    },
+    {
+      control: async (_agent, argument) => {
+        order.push(`native ${argument}, ${w.fake.sessions.length} open`)
+        return { kind: 'success', text: `set ${argument}` }
+      },
+    },
+  )
+  try {
+    w.agent.followup(reminder('/native model fable high\n\n/native mode plan\ncheck the release notes'))
+    await w.idle()
+    assert.deepEqual(order, ['native model fable high, 0 open', 'native mode plan, 0 open', 'sent: check the release notes'])
+    // The replies lead the harness's answer, as a typed line's reply does.
+    assert.deepEqual(texts(w.events), ['set model fable high\n\n', 'set mode plan\n\n', 're: check the release notes'])
+    assert.equal(shape(w.events).at(-1), 'turn/end 1 completed')
+  } finally {
+    await w.close()
+  }
+})
+
+test('a scheduled task that is only /native lines switches and sends nothing', async () => {
+  const w = await agentWorld(reply(), { control: async (_agent, argument) => ({ kind: 'success', text: `set ${argument}` }) })
+  try {
+    w.agent.followup(reminder('/native model fable'))
+    await w.idle()
+    assert.equal(w.fake.sessions.length, 0)
+    assert.deepEqual(texts(w.events), ['set model fable\n\n'])
+    assert.equal(shape(w.events).at(-1), 'turn/end 1 completed')
+  } finally {
+    await w.close()
+  }
+})
+
+test('a /native line of a scheduled task that fails stops the task before anything reaches the harness', async () => {
+  const stopped = '(the scheduled task was not started / 定时任务没有开始)'
+  const cases: [task: string, error: string, shown: string[]][] = [
+    // The handler refuses it; the line before it had already run and stays shown.
+    ['/native mode plan\n/native model fabel\ncheck the release notes', `/native model fabel: Unknown model fabel ${stopped}`, ['set mode plan\n\n']],
+    // The handler breaks.
+    ['/native effort max\ncheck the release notes', `/native effort max: the catalog is gone ${stopped}`, []],
+    // A line that only asks what there is: nobody is there to pick.
+    ['/native model\ncheck the release notes', `/native model: a scheduled task names the value to switch to / 定时任务里要写明切换到哪个值 ${stopped}`, []],
+  ]
+  for (const [task, error, shown] of cases) {
+    const asked: string[] = []
+    const w = await agentWorld(reply(), {
+      control: async (_agent, argument) => {
+        asked.push(argument)
+        if (argument.startsWith('effort')) throw new Error('the catalog is gone')
+        return argument.startsWith('model') ? { kind: 'error', text: 'Unknown model fabel' } : { kind: 'success', text: `set ${argument}` }
+      },
+    })
+    try {
+      w.agent.followup(reminder(task))
+      await w.idle()
+      assert.equal(w.fake.sessions.length, 0)
+      assert.equal(shape(w.events).at(-1), `turn/end 1 error ${error}`)
+      assert.deepEqual(texts(w.events), shown)
+      assert.equal(w.errors.length, 1)
+      assert.ok(!asked.includes('model'))
+      // The session is not stuck: the next message runs.
+      w.send('hello')
+      await w.idle()
+      assert.deepEqual(w.fake.sessions[0]!.sent.map(({ input }) => input.text), ['hello'])
+    } finally {
+      await w.close()
+    }
+  }
+})
+
+test('a scheduled message that is not one reminder goes to the harness as dsh wrote it', async () => {
+  const batch = (first: string) =>
+    renderRecurringReminderBatchFraming([
+      { record: { id: 'schedule-1' as never, prompt: first }, occurrenceAt: '2026-12-13T01:00:00.000Z' },
+      { record: { id: 'schedule-2' as never, prompt: 'two' }, occurrenceAt: '2026-12-13T01:00:00.000Z' },
+    ])
+  for (const [text, notices] of [
+    [batch('one'), 0],
+    // Its /native lines cannot be told apart from the tasks around them: they are not run, and the turn says so.
+    [batch('/native model fable\none'), 1],
+  ] as const) {
+    const asked: string[] = []
+    const w = await agentWorld(reply(() => 'done'), {
+      control: async (_agent, argument) => {
+        asked.push(argument)
+        return { kind: 'success', text: 'set' }
+      },
+    })
+    try {
+      w.agent.followup(scheduled(text))
+      await w.idle()
+      assert.deepEqual(w.fake.sessions[0]!.sent.map(({ input }) => input.text), [text])
+      assert.deepEqual(asked, [])
+      const said = texts(w.events)
+      assert.equal(said.length, notices + 1)
+      assert.equal(said.at(-1), 'done')
+      if (notices) assert.match(said[0]!, /^The \/native lines in this scheduled message were not run/)
+    } finally {
+      await w.close()
+    }
+  }
+})
+
+test('a scheduled task that arrives as a steer is not steered: it gets a turn of its own', async () => {
+  let release!: () => void
+  const w = await agentWorld(
+    (session, input, mode) => {
+      if (input.text !== 'start') return reply()(session, input, mode)
+      session.emit(
+        { type: 'turn-start', turn: 't1', origin: 'user', inputIds: [input.id] },
+        { type: 'call-start', call: 'c1' },
+        { type: 'tool-start', call: 'c1', tool: 'item-1', activity },
+        { type: 'call-end', call: 'c1' },
+      )
+      release = () =>
+        session.emit(
+          { type: 'tool-end', tool: 'item-1', outcome: { status: 'completed' } },
+          { type: 'call-start', call: 'c2' },
+          { type: 'delta', call: 'c2', block: 'text', key: 'm', text: 'done' },
+          { type: 'call-end', call: 'c2' },
+          { type: 'turn-end', turn: 't1', outcome: 'completed' },
+        )
+    },
+    { control: async (_agent, argument) => ({ kind: 'success', text: `set ${argument}` }) },
+  )
+  try {
+    w.send('start')
+    await settle()
+    w.agent.steer(reminder('/native effort high\nthen this'))
+    await settle()
+    assert.deepEqual(w.fake.sessions[0]!.sent.map(({ input, mode }) => [mode, input.text]), [['turn', 'start']])
+    release()
+    await w.idle()
+    assert.deepEqual(w.fake.sessions[0]!.sent.map(({ input, mode }) => [mode, input.text]), [['turn', 'start'], ['turn', 'then this']])
+    assert.deepEqual(texts(w.events).slice(-2), ['set effort high\n\n', 're: then this'])
+    assert.deepEqual(shape(w.events).filter((line) => line.startsWith('turn/')), ['turn/start 1', 'turn/end 1 completed', 'turn/start 2', 'turn/end 2 completed'])
   } finally {
     await w.close()
   }

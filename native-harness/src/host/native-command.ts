@@ -37,9 +37,32 @@ export function nativeArgument(message: { content: readonly ContentBlock[]; sour
   const kind = object(message.source).kind
   if (kind !== undefined && kind !== 'user' && kind !== 'user-rpc') return undefined
   if (!message.content.length || message.content.some((block) => block.type !== 'text')) return undefined
-  const text = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim()
-  const match = LINE.exec(text)
+  return lineArgument(message.content.map((block) => (block.type === 'text' ? block.text : '')).join(''))
+}
+
+/** The argument of text that is the `/native` command on one line, or undefined for any other text. */
+function lineArgument(text: string): string | undefined {
+  const match = LINE.exec(text.trim())
   return match ? (match[1] ?? '').trim() : undefined
+}
+
+/**
+ * The `/native` lines a text leads with, as their arguments in order, and the text that follows them.
+ * A scheduled task has no turn of its own to send such a line in before its work starts, so it
+ * writes them on top of its instruction. Blank lines before and between them are skipped.
+ */
+export function leadingNative(text: string): { setup: string[]; rest: string } {
+  const lines = text.split('\n')
+  const setup: string[] = []
+  let next = 0
+  for (; next < lines.length; next++) {
+    const line = lines[next]!
+    if (!line.trim()) continue
+    const argument = lineArgument(line)
+    if (argument === undefined) break
+    setup.push(argument)
+  }
+  return { setup, rest: lines.slice(next).join('\n').trim() }
 }
 
 /** The choices of a line that names no value, for a card. */

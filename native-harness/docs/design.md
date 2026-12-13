@@ -153,7 +153,7 @@ Interface：`stream(options)`（隐藏 provider 的流）、`observe(args, exec)
 
 不变式：
 
-- 一条 dsh 用户消息至多送到原生一次。转给原生的是用户输入，以及 dsh-session-reference 紧跟在引用消息后面附上的对话快照（来源 `session-reference`）；其他 dsh 内部上下文不转。
+- 一条 dsh 用户消息至多送到原生一次。转给原生的是用户输入、到点的定时任务（来源 `schedule`，这条路径上按 dsh 写的原文转，Agent 层的处理见 3.8），以及 dsh-session-reference 紧跟在引用消息后面附上的对话快照（来源 `session-reference`）；其他 dsh 内部上下文不转。
 - 没有要发送的输入、原生会话也没有打开时（如权限切换产生的提示步骤），不打开原生会话。
 - 为原生自行开始的工作新开 dsh 轮次时，提示正文按原因区分：同一原生轮次还在继续、原生在处理之前发送的输入、没有输入时原生继续了。
 - 一个 dsh 步骤对应一次主循环调用，步骤用量只来自它的 `call-end`。
@@ -247,7 +247,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - 会话的 surface 还空着时，第一个 `step/start` 之后先写一条空的 `system/message`，和 dsh 循环第一次组装时一样占住系统头。之后的 `system/message` 都要有这个头，所以开关切回旧路径时 dsh 循环能接着写这个会话。
 - **NativeInbox**（`inbox.ts`）：内存里两个队列，每次变更写一条 `agent/inbox/spliced`，格式和 dsh 循环一致，所以循环注册的 `inbox` 投影和对话界面照常折叠。没有结局的删除是认领，`canceled` 是丢弃；认领写在被认领消息的 `user/message` 之前。
 - **NativeAgent**（`index.ts`）：实现 `@deepseek-ai/dsh-agent` 的 `Agent`。一个泵按顺序读 `NativeSession.events` 交给 Transcript，写入串行执行。
-  - dsh 输入开的轮次：`turn/start`、认领（next-step 里没转发过的加 next-turn 队首）、`agent/pre-step`、`step/start`、`user/message`，然后发给原生（原生轮次在跑时用 `steer`）。只有提示类消息时不碰原生，直接收尾。
+  - dsh 输入开的轮次：`turn/start`、认领（next-step 里没转发过的加 next-turn 队首）、`agent/pre-step`、`step/start`、`user/message`，然后发给原生（原生轮次在跑时用 `steer`）。只有提示类消息时不碰原生，直接收尾。发给原生之前，宿主先处理自己负责的部分（`ownInput`）：`/native` 消息由宿主回答，定时任务先执行开头的 `/native` 行、只发任务内容，见 3.8。
   - 原生自己开始的轮次（后台任务结束、停止后续跑的插话）直接写 `turn/start`，认领 `turn-start.inputIds` 里还在 inbox 的消息，没有就不写用户消息，也没有触发卡片。
   - 插话：`steer()` 马上 `send(…, 'steer')`，消息留在 next-step；原生下一次调用开始时认领并写 `user/message`。回执是 `queued` / `turn` 的留到原生开始那一轮时认领。一条 dsh 消息至多送到原生一次。
   - 停止：`cancel()` 中断原生并立即收尾 dsh 轮次（已输出的部分写成 `interrupted: true` 的 `assistant/message`，开着的工具记 `interrupted`，`turn/end` 为 `aborted`）。被停的原生轮次剩下的输出丢弃，新输入等它结束再发；输入已送达而原生轮次还没开始时，等它开始再中断一次，不挡新输入。`keepInbox` 的停止让排队的消息留着，停止之后的唤醒输入才会继续跑。
@@ -286,6 +286,13 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - 命令注册表：预设入口在预设作用域里注册 `native`，读命令表的客户端经 `commands/execute` 执行。两条路径（`agentLayer` 开或关）都有。
   - 消息：有的客户端把不认识的斜杠命令当普通 prompt 发出。NativeAgent 在一轮的输入写进日志之后、打开原生会话之前，把其中是 `/native` 的消息（`nativeArgument`：人打的、纯文字、只有一行）交给 `control`，回复作为 notice 写进这一轮；其余输入照常发给原生，都是命令时这一轮只有回复，不打开原生会话（读目录仍可能起一次目录进程）。插话进来的 `/native` 不转发，留在 next-step，等当前轮结束后由下一轮认领。只有 Agent 层这样做，隐藏 provider 路径上它是普通文字。
   - 处理函数抛错时回复里写错误，轮次照常以 `completed` 结束。
+- 定时任务：dsh 的 Schedule 到点时把任务用 `followup` 投进目标会话，消息来源是 `schedule`，正文是 dsh 的包装（首行 `[SCHEDULE REMINDER]`，末行 `reminder_prompt_json: <任务内容的 JSON 字符串>`）。任务没有"开工前先发一条命令"的机会，所以 `/native` 行写在任务内容的开头。
+  - `scheduledPrompt`（`bridge/input.ts`）从包装里取出任务内容；`leadingNative`（`native-command.ts`）把开头的 `/native` 行（跳过空行）和后面的正文分开。
+  - NativeAgent 在打开原生会话之前依次把这些行交给 `control`，成功的回复作为 notice 写进这一轮，然后只把正文发给原生，消息 id 不变。正文为空时这一轮只有回复，不打开原生会话。
+  - 一行失败就让这一轮失败：`control` 返回 `error`、抛错、或这一行没写取值（`namesValue` 为假，卡片没人点）时抛错，`turn/end` 是 `error`，写明哪一行和原因，什么都不发给原生。无人值守时退回默认设置跑下去比不跑更糟。排在前面的行已经改掉的设置不回滚。为此 `control` 返回 `CommandOutcome` 而不是文字。
+  - 不是单个提醒的定时消息原样转发：几个到点的重复任务合成的一条（`[SCHEDULE REMINDER BATCH]`）、末尾带 `source_input_json` 的投递，以及以后 dsh 改了包装的情况。正文里出现 `/native` 时写一条 notice 说明这些行没有执行。
+  - 定时消息不当插话转发（`send` 里和 `/native` 消息一样留在 next-step，等一轮自己的），否则它开头的行来不及执行。dsh 自己只用 `followup`。
+  - 隐藏 provider 路径不认消息里的 `/native`，定时消息整条按原文转发。
 - `catalog.ts` 把 `native` 记为保留名：原生目录里同名的命令或技能拿到带后缀的 token。
 
 **选择卡片**（`offers.ts`）：不带值的命令只能列出 id，在手机上还得再打一遍。这些写法在回复文字的同时，把同样的选项用 dsh 的提问卡片（`userQuestions.ask`）再发一次，有按钮的客户端点选，IM 里回复序号。
@@ -308,7 +315,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - 处理函数（`NativeHarness.compact`）先在目录里解析 `compact`，是原生命令时把 `/compact`（连同后面的文字）当作用户消息 `followup` 给会话，之后和打出来的 `/compact` 走同一条路：Claude 是内置命令，Codex 映射到 `thread/compact/start`。目录里没有时返回错误。
 - 命令立刻返回，压缩在随后的一轮里进行；会话正忙时排在当前轮之后。
 - 只有 `/native` 的一轮没有检查点，和只有提示的轮次一样：在它之后、下一个原生轮次之前分叉，分叉出来的是新的原生上下文。
-- dsh 升级时核对：`userQuestions.ask()` 仍可在轮次之外、不带 `wait` 地向会话提问，错误码仍是 `ASK_CANCELLED`、`ASK_ABORTED`、`NO_PROVIDER`；`ctx.commands.register()` 仍按调用方的作用域分层、作用域里的定义遮住全局同名定义；`dsh-permission-presets` 的命令名仍是 `permission`，预设名仍是 `workspace-write`、`danger-full-access`、`auto`；`permissionPresets.current()` / `set()` 的签名。
+- dsh 升级时核对：`userQuestions.ask()` 仍可在轮次之外、不带 `wait` 地向会话提问，错误码仍是 `ASK_CANCELLED`、`ASK_ABORTED`、`NO_PROVIDER`；`ctx.commands.register()` 仍按调用方的作用域分层、作用域里的定义遮住全局同名定义；`dsh-permission-presets` 的命令名仍是 `permission`，预设名仍是 `workspace-write`、`danger-full-access`、`auto`；`permissionPresets.current()` / `set()` 的签名；定时消息的来源仍是 `schedule`、仍用 `followup` 投递（只有接口验收覆盖），单个提醒的包装仍是 `scheduledPrompt` 认的形状（`tests/input.test.ts` 用安装版 dsh 的 `renderReminderFraming` 核对，包装变了测试会失败）。
 
 ### 3.9 宿主工具（`host-tools.ts`、`harness/mcp.ts`）
 
@@ -386,6 +393,8 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - `tests/settings.test.ts`、`tests/interactions.test.ts`、`tests/todos.test.ts`、`tests/catalog.test.ts`：生效设置与配置默认（含 `fast`）、设置变更的合并、Codex 目录的 fast 档与每轮的 `serviceTier`、Claude 目录、关闭卡片、计划审阅、Codex 审批选项、任务清单映射、提前学到的上下文窗口、原生的 `compact` 不进 `/` 菜单但仍能解析、同名技能保留自己的行。
 - `tests/native-command.test.ts`：哪些消息算 `/native`（一行纯文字、人打的；带附件、多行、别的来源都不算）；显示、列出、换模型（带或不带等级）、换等级、换模式；大小写；未知模型、模型没有的等级、未知子命令的报错；没有目录时原样交给 `select`；`next-turn` 与被拒；不带值的写法各自发出的卡片（标签、说明、当前值、选中后对应的那一行），`status`、带值的写法和读不到目录时不发。`tests/offers.test.ts`：卡片问一个问题，选中后执行对应的那一行；不是选项的答案不执行；同一会话的新卡片撤回前一张，别的会话不受影响；超时和插件卸载时撤回；agent 已被换掉时丢弃；关掉、没有客户端时不记日志，其他失败记日志。`tests/agent.test.ts` 里四个场景：单独一条 `/native` 不打开原生会话，回复是这一轮的正文；和普通输入一起到达时回复排在原生回答前面；插话进来的等当前轮结束后单独一轮，从不发给原生；处理函数抛错时仍然回复。
 - 临时 `DSH_HOME` 的接口验收（`/native`，`agentLayer` 打开，dsh 0.2.3-alpha.3，Claude Code 2.1.332，直接调 HTTP 上的 Remote 接口，TungLamC/dotfiles#107）：Claude Code 预设的会话里 `commands/list` 有 `native`，普通会话没有。经 `commands/execute`：显示、列出模型、换模型带等级、换等级、换模式、未知模型、模型没有的等级、未知子命令，结果和 `nativeHarness/view` 的设置对得上，原生会话没有被打开。经 `session/prompt` 当消息发：约 1 秒回复，回复是这一轮的正文，原生会话没有被打开；切到 fable 后发真实问题，回答正常，`modelSelection` 记的是 fable；原生会话开着时换等级，下一轮正常；`/native` 后紧跟一条真实问题，各自成一轮；长任务运行中先后以 steer 和 queue 发两条 `/native`，都等任务结束，在同一轮里回复，没有发给原生；重启宿主后会话读得回，`/native` 可用，原生会话续接上之前的上下文。没验收的：Codex 和 Antigravity 会话、dsh 0.2.2-rc.5，以及 IM 机器人和手机端这些客户端本身。
+- 定时任务：`tests/input.test.ts` 用安装版 dsh-schedule 的 `renderReminderFraming` 和 `renderRecurringReminderBatchFraming` 生成消息：来源 `schedule` 算用户输入；任务内容能原样取回（多行、引号和反斜杠、正文里出现 `reminder_prompt_json:`、空内容）；合并的提醒、带 `source_input_json` 的投递、不是 JSON 字符串或被截断的内容、带附件的消息都不拆。`tests/native-command.test.ts`：开头的 `/native` 行和正文分开，空行跳过，后面出现的 `/native` 行属于正文。`tests/agent.test.ts` 六个场景：任务内容原样到达原生（含开头的斜杠命令）而 dsh 的对话里保留原文；开头的行在打开原生会话之前依次执行，回复排在原生回答前面；只有 `/native` 行的任务不打开原生会话；被拒绝、处理函数抛错、没写取值的行各自让这一轮以 `error` 结束且什么都不发，之后会话照常接下一条消息；合并的提醒原样转发，其中有 `/native` 时多一条提示；当插话进来的定时任务不转发，等当前轮结束后单独一轮。`tests/bridge.test.ts`：隐藏 provider 路径按原文转发。
+- 临时 `DSH_HOME` 的接口验收（定时任务，`agentLayer` 打开，dsh 0.2.3-alpha.4，Claude Code，直接调 HTTP 上的 Remote 接口）：`schedule/create` 建一次性任务，目标是每次新建对话、`agentPreset: claude-code-native`、工作目录是临时目录。任务内容以 `/native model <不存在的模型>` 开头时：dsh 按预设新开了会话，`user/message` 的来源是 `schedule`、正文是 dsh 的包装，`turn/end` 是 `error`，写着这一行、可选的模型和"定时任务没有开始"，没有 `assistant/message`，Claude Code 没有留下会话记录。以 `/native model haiku` 开头、后面一句指令时：会话里先有 `model/selection`（haiku），回复是 `/native` 的结果加 Claude 的回答，轮次 `completed`；Claude Code 自己的记录里用户消息只有那句指令，模型是 haiku。没验收的：投到已有对话的任务、合并的提醒和带观察数据的投递（只有单元测试）、Codex 和 Antigravity 会话、隐藏 provider 路径、自动化任务页面和对话里的显示。
 - `tests/permissions.test.ts`、`tests/preset.test.ts`：档位与原生模式的两个方向（只有免审批模式对应 `danger-full-access`，同名时档位名优先，Antigravity 的免审批模式是 Adapter 自己的 `skip-permissions`）；镜像只在档位不同时写，`auto` 和 `custom` 让位，部署没有目标档位时保持原样；命令不带参数、档位名、原生 id、`next-turn`、未知模式各自的结果，只有不带参数时发卡片。预设入口接安装版 `dsh-commands`：它的 `/permission` 只对作用域内的 agent 遮住全局命令，`/native`、`/compact` 只在作用域内存在，处理函数拿到 agent、harness 和原始参数，作用域销毁后全局命令恢复。组合根里的接线（`prepare`、`select`、`saveMode` 三个触发点）没有单元测试，见下一条。
 - 临时 `DSH_HOME` 的接口验收（选择卡片和 `/compact`，dsh 0.2.3-alpha.4，Claude Code，直接调 HTTP 上的 Remote 接口；profile 里另挂一个测试插件监听 `user-questions/request`，代替客户端记下问题并作答，TungLamC/dotfiles#107）：原生会话的 `commands/list` 有不带 `definitionId` 的 `compact`，普通会话仍是 dsh 自己的。`/native status` 不发卡片；`/native` 约 0.4 秒返回文字，同时会话被问到要改哪一项，答 `model` 后发出模型卡片（当前模型有标注），答 `fable` 后会话里多出一轮：用户消息 `/native model fable`、`model/selection`、回复 `model fable · …`，原生会话没有被打开，`nativeHarness/view` 的模型是 fable。`/native model` 之后紧接 `/permission`：前一张卡片被撤回，后一张列出模式，答 `plan` 后模式是 plan。`/native effort` 的卡片答 `high` 后等级是 high。跑过一轮真实对话后执行 `/compact`：约 1 秒返回，会话里多出一轮（用户消息 `/compact`，回复「上下文已压缩」），Claude 的原生记录里出现压缩边界；`nativeHarness/commands` 不再列 `compact`。没验收的：卡片在各客户端上的显示和作答（网页、手机端、IM 机器人）、Codex 和 Antigravity 会话、隐藏 provider 路径、卡片超时和被关掉（只有单元测试）。
 - 临时 `DSH_HOME` 的接口验收（权限命令，`agentLayer` 打开，dsh 0.2.3-alpha.3，直接调 HTTP 上的 Remote 接口，TungLamC/dotfiles#107）：Claude Code 预设的会话里 `commands/list` 给出本插件的 `/permission`（提示 `<mode>`，没有 `definitionId`），普通会话仍是 dsh 自己的。经 `commands/execute`：不带参数、`danger-full-access`、`plan`、`workspace-write`、`auto`、未知模式，返回的文字、`nativeHarness/view` 的模式和 `permissions` 投影的 `currentValue` 都对得上。`nativeHarness/select` 切到 `bypassPermissions`、`acceptEdits` 时档位跟着变。先用 `permissionPresets/set` 把档位改成 `danger-full-access` 再发一条消息：打开原生会话时改回 `workspace-write`，这一轮正常回复。没验收的：harness 自己切换模式这个触发点、Codex 和 Antigravity 会话、dsh 0.2.2-rc.5、隐藏 provider 路径，以及手机端和 IM 机器人这些客户端本身。

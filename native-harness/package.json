@@ -130,6 +130,7 @@
     "@deepseek-ai/dsh-llm-retry": "catalog:",
     "@deepseek-ai/dsh-permission-presets": "catalog:",
     "@deepseek-ai/dsh-persona": "catalog:",
+    "@deepseek-ai/dsh-schedule": "catalog:",
     "@deepseek-ai/dsh-scope": "catalog:",
     "@deepseek-ai/dsh-session": "catalog:",
     "@deepseek-ai/dsh-session-data": "catalog:",

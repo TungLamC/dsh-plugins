@@ -306,7 +306,7 @@ export default class NativeHarness extends TypertRemoteService {
       command: (agent, token, signal) => this.catalogs.resolve(harness, this.cwdOf(agent), token, signal),
       image,
       file,
-      control: async (agent, argument) => (await this.native(agent, harness, argument)).text,
+      control: (agent, argument) => this.native(agent, harness, argument),
       selectModel: (agent, selection) =>
         void this.select(agent.id, { model: selection.model, ...(selection.reasoningEffort ? { effort: selection.reasoningEffort } : {}) }).catch(
           (error: unknown) => log(`model pick: ${String(error)}`),

@@ -12,6 +12,9 @@
  *   its `user/message` is written when the harness starts its next call.
  * - A message that is the `/native` command is answered by the host and never
  *   sent: its reply is the turn's text. Steered, it waits for a turn of its own.
+ * - A scheduled task (dsh's Schedule delivers it with `followup`) reaches the
+ *   harness as its instruction alone, after the `/native` lines the instruction
+ *   leads with have run. One of them failing fails the turn and nothing is sent.
  * - `cancel` interrupts the native turn and closes the dsh turn at once; the
  *   stopped native turn's remaining output is dropped, and new input waits
  *   until it has ended.
@@ -46,10 +49,11 @@ import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import type { Session, SessionId, SessionSeq, TurnEndReason, UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
 import { HARNESS_NAMES, PROVIDERS, type HarnessId, type NativeCommand } from '../../shared/types.ts'
-import { composeInput, isForwardable } from '../bridge/input.ts'
-import { nativeArgument } from '../native-command.ts'
+import { composeInput, isForwardable, isScheduled, scheduledPrompt } from '../bridge/input.ts'
+import { leadingNative, namesValue, nativeArgument } from '../native-command.ts'
 import { Deferred } from '../harness/channel.ts'
 import type { NativeCut, NativeEvent, NativeImage, NativeRef, NativeSession, SendReceipt } from '../harness/types.ts'
+import type { CommandOutcome } from '../permissions.ts'
 import type { OpenedSession } from '../runtime.ts'
 import { NativeInbox, type InboxQueues } from './inbox.ts'
 import { Transcript, type TurnWriter } from './transcript.ts'
@@ -66,8 +70,8 @@ export interface NativeAgentDeps {
   command(agent: Agent, token: string, signal: AbortSignal): Promise<NativeCommand | undefined>
   image(block: ImageBlock): NativeImage
   file(block: FileBlock): string
-  /** Run a `/native` line a message carried; resolves to the text shown as its reply. */
-  control(agent: NativeAgent, argument: string): Promise<string>
+  /** Run a `/native` line a message carried; its text is shown as the reply. */
+  control(agent: NativeAgent, argument: string): Promise<CommandOutcome>
   /** A dsh caller (`/model`) chose this model; the host applies it and then calls `modelChanged`. */
   selectModel(agent: NativeAgent, selection: ModelSelection): void
   /** The harness reported a model's context window. */
@@ -124,6 +128,13 @@ interface LiveNative {
   closed: boolean
   readonly waiters: Set<() => void>
 }
+
+/** What goes to the harness for one dsh message: the message itself, or the part of it that is the harness's. */
+type Outgoing = Pick<UserMessage, 'id' | 'content'>
+
+const NOT_STARTED = 'the scheduled task was not started / 定时任务没有开始'
+const NOT_UNWRAPPED =
+  'The /native lines in this scheduled message were not run: it is not one reminder this version can read / 这条定时消息里的 /native 行没有执行：它不是这个版本读得懂的单个提醒'
 
 /** Copy the fields `turn/end` records from the cause `cancel` aborted with. */
 function causeOf(signal: AbortSignal): AgentCancelCause {
@@ -227,8 +238,9 @@ export class NativeAgent implements Agent {
     const afterStop = wakeup && this.phase.kind === 'running' && this.phase.stopped
     const resolved = afterStop ? 'next-turn' : target
     this.inbox.splice(resolved, Infinity, 0, [message])
-    // A `/native` line is not input for the running native turn: it stays pending and gets a turn of its own.
-    const steerable = isForwardable(message.source) && nativeArgument(message) === undefined
+    // A `/native` line is not input for the running native turn, and a scheduled task may lead with such
+    // lines: either stays pending and gets a turn of its own.
+    const steerable = isForwardable(message.source) && nativeArgument(message) === undefined && !isScheduled(message.source)
     if (resolved === 'next-step' && wakeup && turn && !turn.abort.signal.aborted && steerable) void this.steerNow(turn, message)
     if (wakeup) this.wake(afterStop)
   }
@@ -428,7 +440,7 @@ export class NativeAgent implements Agent {
       const fresh = decision.messages.filter((message) => isForwardable(message.source) && !this.forwarded.has(message.id))
       // Notices and context only: nothing for the harness to run.
       if (!fresh.length) return (await this.finish(turn, { kind: 'completed' }), 'done')
-      const input = await this.answerCommands(turn, fresh)
+      const input = await this.ownInput(turn, fresh)
       // Only commands: their replies are the turn.
       if (!input.length) return (await this.finish(turn, { kind: 'completed' }), 'done')
       const live = await this.live(signal)
@@ -453,26 +465,62 @@ export class NativeAgent implements Agent {
   }
 
   /**
-   * Answer the `/native` lines among a turn's input and return the rest, which goes to the harness.
-   * A reply is shown as a notice: in the turn's first call, or as a call of its own when nothing else runs.
+   * Answer what the host itself answers among a turn's input and return what goes to the harness.
+   * A message that is the `/native` command is answered and not sent. A reply is shown as a notice:
+   * in the turn's first call, or as a call of its own when nothing else runs.
    */
-  private async answerCommands(turn: OpenTurn, messages: readonly UserMessage[]): Promise<UserMessage[]> {
-    const rest: UserMessage[] = []
+  private async ownInput(turn: OpenTurn, messages: readonly UserMessage[]): Promise<Outgoing[]> {
+    const rest: Outgoing[] = []
     for (const message of messages) {
+      if (isScheduled(message.source)) {
+        rest.push(...(await this.scheduledInput(turn, message)))
+        continue
+      }
       const argument = nativeArgument(message)
       if (argument === undefined) {
         rest.push(message)
         continue
       }
-      const reply = await this.deps.control(this, argument).catch((error: unknown) => `/native: ${errorChain(error)}`)
+      const reply = await this.deps.control(this, argument).then(
+        (outcome) => outcome.text,
+        (error: unknown) => `/native: ${errorChain(error)}`,
+      )
       turn.abort.signal.throwIfAborted()
       turn.writer.notice(reply)
     }
     return rest
   }
 
+  /**
+   * What a scheduled task sends the harness: its instruction, after the `/native` lines the instruction
+   * leads with have run and shown their replies. A task cannot send such a line in a turn before its
+   * work, as a person would. A line that fails, or names no value to switch to, throws: the turn fails
+   * and the task does not run on settings it did not ask for. A message that is not one reminder goes
+   * as dsh wrote it.
+   */
+  private async scheduledInput(turn: OpenTurn, message: UserMessage): Promise<Outgoing[]> {
+    const prompt = scheduledPrompt(message.content)
+    if (prompt === undefined) {
+      const text = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
+      if (/\/native\b/i.test(text)) turn.writer.notice(NOT_UNWRAPPED)
+      return [message]
+    }
+    const { setup, rest } = leadingNative(prompt)
+    for (const argument of setup) {
+      const refused = (why: string) => new Error(`/native ${argument}: ${why} (${NOT_STARTED})`)
+      if (!namesValue(argument)) throw refused('a scheduled task names the value to switch to / 定时任务里要写明切换到哪个值')
+      const outcome = await this.deps.control(this, argument).catch((error: unknown) => {
+        throw refused(errorChain(error))
+      })
+      turn.abort.signal.throwIfAborted()
+      if (outcome.kind === 'error') throw refused(outcome.text)
+      turn.writer.notice(outcome.text)
+    }
+    return rest ? [{ id: message.id, content: [{ type: 'text', text: rest }] }] : []
+  }
+
   /** Send messages as one native input; the harness then owns them. */
-  private async deliver(live: LiveNative, turn: OpenTurn, messages: readonly UserMessage[], mode: 'turn' | 'steer'): Promise<SendReceipt> {
+  private async deliver(live: LiveNative, turn: OpenTurn, messages: readonly Outgoing[], mode: 'turn' | 'steer'): Promise<SendReceipt> {
     const { signal } = turn.abort
     for (const message of messages) this.forwarded.set(message.id, 'sending')
     try {

@@ -81,7 +81,7 @@ export function testDeps(
     close: (agent) => runtime.close(agent.id),
     prepare: async () => {},
     command: async () => undefined,
-    control: async (_agent, argument) => `native: ${argument}`,
+    control: async (_agent, argument) => ({ kind: 'success', text: `native: ${argument}` }),
     image: () => {
       throw new Error('no images in tests')
     },

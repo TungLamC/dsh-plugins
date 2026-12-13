@@ -13,9 +13,32 @@ export function nativeArgument(message) {
         return undefined;
     if (!message.content.length || message.content.some((block) => block.type !== 'text'))
         return undefined;
-    const text = message.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim();
-    const match = LINE.exec(text);
+    return lineArgument(message.content.map((block) => (block.type === 'text' ? block.text : '')).join(''));
+}
+/** The argument of text that is the `/native` command on one line, or undefined for any other text. */
+function lineArgument(text) {
+    const match = LINE.exec(text.trim());
     return match ? (match[1] ?? '').trim() : undefined;
+}
+/**
+ * The `/native` lines a text leads with, as their arguments in order, and the text that follows them.
+ * A scheduled task has no turn of its own to send such a line in before its work starts, so it
+ * writes them on top of its instruction. Blank lines before and between them are skipped.
+ */
+export function leadingNative(text) {
+    const lines = text.split('\n');
+    const setup = [];
+    let next = 0;
+    for (; next < lines.length; next++) {
+        const line = lines[next];
+        if (!line.trim())
+            continue;
+        const argument = lineArgument(line);
+        if (argument === undefined)
+            break;
+        setup.push(argument);
+    }
+    return { setup, rest: lines.slice(next).join('\n').trim() };
 }
 /** Whether a `/native` argument names a value to switch to, rather than asking what there is. */
 export function namesValue(argument) {
