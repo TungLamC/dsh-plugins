@@ -7,8 +7,10 @@
 ## 安装
 
 ```bash
-dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#<tag>&path:/web-access'
+dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#main&path:/web-access'
 ```
+
+`main` 给 dsh 跟 rc 的用户（桌面版 stable、nightly 通道，npm 的 `latest`、`next`）。dsh 跟最新版本的（桌面版开发版通道，npm 的 `alpha`）把 `#main` 换成 `#develop`。
 
 确认 profile 的 `package.json` 里 `dsh.profile.bundles` 有 `dsh-web-access`，再重启 dsh。
 

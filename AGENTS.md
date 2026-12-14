@@ -8,28 +8,38 @@ DeepSeek Harness（dsh）插件集合，每个插件一个顶层目录。
 
 ## 支持的 dsh 版本
 
-`develop` 只支持 dsh 的 alpha 通道：npm 的 `alpha` 指向哪个版本（`npm view @deepseek-ai/dsh dist-tags`），插件就对着哪个版本构建和测试。
+两个分支各追一个 dsh 版本，都从 npm 的 dist-tag 里取（`npm view @deepseek-ai/dsh dist-tags`，按 semver 比较）：
 
-- `pnpm-workspace.yaml` 的 catalog 钉这个版本，所有插件的开发依赖都从它取。
+- `develop`：所有标签里最高的版本。
+- `main`：`latest` 和 `next` 里较高的版本。dsh 的发布脚本把 alpha 发到 `alpha`、rc 发到 `next`，`latest` 由上游手动提升，常常落后于 `next`，所以 `main` 追的是最新的 rc；dsh 发了正式版之后是正式版。
+
+两个分支的规则相同：
+
+- `pnpm-workspace.yaml` 的 catalog 钉分支追的版本，所有插件的开发依赖都从它取。
 - `engines.dsh` 只写下限 `>=<版本>`，dsh 包的 `peerDependencies` 写同一个范围。dsh 启动时拿自己的版本对 `engines.dsh`，低于下限就跳过这个插件，并在日志里写明。
 - 下限只在适配破坏性变更时抬，抬到适配所针对的版本。其余的版本更新只动 catalog。
 
-## dsh 发了新的 alpha 之后
+## dsh 发了新版本之后
 
-1. 把 catalog 里 dsh 包的版本换成新版本，第三方包换成这个 dsh 版本自己用的：
+`develop` 追的版本变了：
+
+1. 在 `develop` 上把 catalog 里 dsh 包的版本换成新版本，第三方包换成这个 dsh 版本自己用的：
    - cordis、cordis-plugin-loader、schemastery：`npm view @deepseek-ai/dsh@<版本> dependencies`
    - zod：`npm view @deepseek-ai/dsh-typert-protocol@<版本> dependencies.zod`
    - pi-ai：`npm view @deepseek-ai/dsh-llm-pi-ai@<版本> dependencies`
 2. `pnpm install`，再跑 `pnpm build` 和 `pnpm test`。
-3. 有不通过的，说明这个版本改了插件用到的东西。照官方升级指南把插件改成新写法，旧版本由下限挡住，不用同时兼容；改完把这个插件的下限抬到新版本。指南在 deepseek-ai/deepseek-harness 的 `docs/upgrade-guide/v<上一个版本>/`：目录按升级前的版本命名，要在 `dsh-v<新版本>` 这个 tag 上看。
+3. 有不通过的，说明这个版本改了插件用到的东西。照官方升级指南把插件改成新写法，旧版本由下限挡住，不用同时兼容；改完把这个插件的下限抬到新版本。指南在 deepseek-ai/deepseek-harness 的 `docs/upgrade-guide/v<版本>/`：目录按升级前的版本命名，要在 `dsh-v<新版本>` 这个 tag 上看。一次跨了几个版本时，从原来钉的版本起、到新版本之前的每个目录都要读，比如从 0.2.3-alpha.4 升到 0.3.0-rc.2，读 `v0.2.3-alpha.4/`、`v0.3.0-alpha.1/`、`v0.3.0-rc.1/`。
 4. 两个命令都通过后，把 catalog、lockfile、源码和 `lib/` 放进同一个提交。
+5. 这个版本也是 `main` 追的版本时，把 `develop` 合并进 `main`（见「分支」）。
+
+`main` 追的版本变了，`develop` 却不追它（rc 出了补丁版本，比 `develop` 追的 alpha 低）：在 `main` 上照第 1 到 4 步做，通过后同样提交，只换了 catalog 也提交，记下 `main` 在这个版本上验证过。其中的修复按「分支」同步到 `develop`。
 
 ## 从 GitHub 安装带来的约束
 
-用户不经过 npm，直接从 GitHub 安装单个插件：
+用户不经过 npm，直接从 GitHub 安装单个插件，按自己的 dsh 选分支：dsh 跟 rc 的（桌面版 stable、nightly 通道，npm 的 `latest`、`next`）装 `main`，跟最高版本的（桌面版开发版通道，npm 的 `alpha`）装 `develop`。仓库不打 tag。
 
 ```
-github:TungLamC/dsh-plugins#<tag>&path:/<插件目录>
+github:TungLamC/dsh-plugins#<分支>&path:/<插件目录>
 ```
 
 pnpm 拿到的是仓库里的原样文件，所以每个插件要满足：
@@ -40,14 +50,14 @@ pnpm 拿到的是仓库里的原样文件，所以每个插件要满足：
 
 ## 分支
 
-- `develop`：开发分支，所有改动都进这里。
-- `main`：默认分支，留给 dsh rc 通道的用户，停在现有提交：`develop` 的插件只支持 alpha，推过去 rc 用户的插件会被 dsh 跳过。它以后怎么更新还没定。
-
-两个分支都保持线性历史。
+- `develop`：开发分支，常规改动都进这里，保持线性，不合并 `main`。
+- `main`：默认分支，给 dsh 跟 rc 的用户。只有两种提交：
+  - **合并 `develop`**：`develop` 在 `main` 追的版本上通过 `pnpm build` 和 `pnpm test` 后，在 `main` 上 `git merge --no-ff develop`，提交信息写明对应的 dsh 版本，`git log --first-parent main` 就是发布记录。冲突以 `develop` 为准，合并后两个分支内容一致（`git diff develop main` 为空）。
+  - **`main` 自己的提交**：`develop` 已经追到更高的版本、没法合并过来时，直接提交在 `main` 上（见「dsh 发了新版本之后」的最后一段）。其中的修复在 `develop` 上也要处理，cherry-pick 或确认 `develop` 已经没有这个问题：下一次合并以 `develop` 为准，不在 `develop` 上的修复会丢。
 
 ## 开发与协作
 
-- 维护者直接在 `develop` 上提交并推送；其他协作者从 `develop` 开分支开发，PR 提到 `develop`。
+- 维护者直接在 `develop` 上提交并推送，`main` 上的提交也由维护者做；其他协作者从 `develop` 开分支开发，PR 提到 `develop`。
 - 同步 `develop` 用 `git pull --rebase`。
 - 合并 PR 用 GitHub 的 Rebase and merge 或 Squash and merge，`develop` 保持线性。
 

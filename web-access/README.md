@@ -7,8 +7,10 @@ Search for DeepSeek Harness (dsh)'s `web_search`. dsh calls only the one search 
 ## Install
 
 ```bash
-dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#<tag>&path:/web-access'
+dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#main&path:/web-access'
 ```
+
+`main` is for dsh on release candidates (the desktop app's stable and nightly channels, npm's `latest` and `next`). If your dsh follows the newest builds (the desktop app's development channel, npm's `alpha`), use `#develop` instead.
 
 Make sure `dsh.profile.bundles` in the profile's `package.json` lists `dsh-web-access`, then restart dsh.
 
