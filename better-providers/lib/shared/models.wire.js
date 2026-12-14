@@ -27,11 +27,8 @@ export const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
     setContext: {
         params: [['provider', providerId], ['change', z.strictObject({
                     model: modelId,
-                    contextWindow: z.union([z.number().int().min(1).max(100_000_000), z.null()]).optional(),
-                    thresholdRatio: z.union([z.number().gt(0).lte(1), z.null()]).optional(),
-                    headroomTokens: z.union([z.number().int().min(1).max(100_000_000), z.null()]).optional(),
+                    contextWindow: z.union([z.number().int().min(1).max(100_000_000), z.null()]),
                     revision: z.number().int().min(0),
-                    stamp: z.string().max(128).optional(),
                 })]],
     },
 });

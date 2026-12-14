@@ -217,7 +217,6 @@ describe('context windows with llm-pi-ai', () => {
       limits: { read: async () => ({ status: 'read', limits: { clientVersion: '0.177.4', models: limits } }) },
       installed,
       settings,
-      compaction: { read: () => undefined, write: async () => {} },
     })
     const model = codex[0]!.id
 

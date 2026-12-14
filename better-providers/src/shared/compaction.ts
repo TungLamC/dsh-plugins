@@ -1,44 +1,32 @@
 /**
  * When dsh's compaction (dsh-compaction-basic) condenses a conversation on a
- * model, computed as it computes it, so the card can show it and the Host can
- * refuse settings dsh would reject when it first uses the model. W is the model's
- * context window and O the output cap dsh reserves for its requests: the cap the
- * request or the route sets, 0 when neither does.
+ * model, with its default settings, which every agent preset of dsh's web app
+ * runs with: at `floor(min(W × 0.8, W − O − 65,536))`, where W is the model's
+ * context window and O the output cap dsh reserves for its requests (the cap the
+ * route sets for the model, 0 when it sets none). The context card shows it beside
+ * each window, and a window too small for compaction to work is refused.
  */
 
-/** compaction-basic's own defaults. */
-export const COMPACTION_DEFAULTS = { thresholdRatio: 0.8, headroomTokens: 65_536, retainRatio: 0.16 } as const
+const THRESHOLD_RATIO = 0.8
+const HEADROOM_TOKENS = 65_536
+const RETAIN_RATIO = 0.16
 
-export interface CompactionInput {
-  contextWindow: number
-  reservedOutput: number
-  thresholdRatio: number
-  headroomTokens: number
-  /** What it keeps verbatim: a share of W − O, or a number of tokens. */
-  retain: { ratio: number } | { tokens: number }
-}
-
-export type CompactionPlan =
+export type CompactionPoint =
   | {
     ok: true
     /** The conversation size at which it compacts. */
     trigger: number
     /** Room the request still has for its answer when compaction starts: W − trigger. */
     outputRoom: number
-    /** The newest part kept verbatim. */
-    retained: number
   }
-  /** Why dsh would refuse these settings on the model. */
-  | { ok: false; reason: 'no-room' | 'ratio' | 'retain' }
+  /** The window leaves compaction no room: dsh would refuse to use the model. */
+  | { ok: false }
 
-export function compactionPlan(input: CompactionInput): CompactionPlan {
-  const { contextWindow: window, reservedOutput: output, thresholdRatio: ratio, headroomTokens: headroom } = input
-  if (!(ratio > 0 && ratio <= 1)) return { ok: false, reason: 'ratio' }
-  const budget = window - output - headroom
-  if (budget <= 0) return { ok: false, reason: 'no-room' }
-  if ('ratio' in input.retain && input.retain.ratio >= ratio) return { ok: false, reason: 'ratio' }
-  const trigger = Math.floor(Math.min(window * ratio, budget))
-  const retained = 'tokens' in input.retain ? input.retain.tokens : Math.floor((window - output) * input.retain.ratio)
-  if (retained >= trigger) return { ok: false, reason: 'retain' }
-  return { ok: true, trigger, outputRoom: window - trigger, retained }
+export function compactionPoint(contextWindow: number, reservedOutput: number): CompactionPoint {
+  const budget = contextWindow - reservedOutput - HEADROOM_TOKENS
+  if (budget <= 0) return { ok: false }
+  const trigger = Math.floor(Math.min(contextWindow * THRESHOLD_RATIO, budget))
+  // compaction-basic also refuses a window whose verbatim tail would not fit below the trigger.
+  if (Math.floor((contextWindow - reservedOutput) * RETAIN_RATIO) >= trigger) return { ok: false }
+  return { ok: true, trigger, outputRoom: contextWindow - trigger }
 }

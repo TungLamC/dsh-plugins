@@ -7,8 +7,7 @@
  * plugin to load dsh's own pi-ai: another copy may ship another catalog.
  *
  * On the Codex route it also adjusts each model's context window within what
- * Codex allows the signed-in account (codex-limits.ts), and dsh's compaction on
- * it (context.ts, compaction-settings.ts).
+ * Codex allows the signed-in account (codex-limits.ts, context.ts).
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -27,7 +26,6 @@ import { guard, Refusal } from '../kit/refusal.ts'
 import { createSignIns } from '../kit/sign-ins.ts'
 import { registerHost } from '../kit/typert.ts'
 import { codexLimits, LimitsFailure } from './codex-limits.ts'
-import { compactionSettings, type ConfigEditor } from './compaction-settings.ts'
 import { createContextService, type ContextService, type LimitsRead, type ServedModel } from './context.ts'
 import { installedCatalog } from './local.ts'
 import { newestCatalog } from './newest.ts'
@@ -78,7 +76,6 @@ export default class BetterProvidersModels extends TypertRemoteService {
       context: createContextService({
         installed,
         settings,
-        compaction: compactionSettings(ctx.get('configEditor') as ConfigEditor | undefined),
         served: {
           async list(provider, signal) {
             const listed = await ctx.llm.listModels(provider)

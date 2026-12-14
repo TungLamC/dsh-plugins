@@ -11,9 +11,7 @@ import { Button, Input, Modal, Tag } from '@deepseek-ai/dsh-client-ui-primitives
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import { hasContextLimits, type ContextView, type ModelContext, type ModelsRemote } from '../../shared/models.wire.ts'
 import { settle } from '../kit/settle.ts'
-import {
-  canRaise, changes, checkForm, contextEffect, contextNotes, initialForm, modelSummary, tokens, type ContextForm,
-} from './context-model.ts'
+import { canRaise, checkForm, contextEffect, contextNotes, initialForm, modelSummary, tokens, type ContextForm } from './context-model.ts'
 import { failureText, type Note } from './model.ts'
 import own from './ContextSection.module.css'
 import css from './RefreshSection.module.css'
@@ -80,10 +78,11 @@ function ContextDialog({ provider, name, remote, t, onClose }: DialogProps): Rea
   const save = (model: ModelContext, form: ContextForm): void => {
     if (view === undefined) return
     const checked = checkForm(view, model, form, t)
-    if (!checked.ok || !changes(checked.change)) return
+    if (!checked.ok || checked.change === undefined) return
+    const change = checked.change
     setBusy(true)
     setNote(undefined)
-    void settle(() => remote.setContext(provider, checked.change)).then((result) => {
+    void settle(() => remote.setContext(provider, change)).then((result) => {
       setBusy(false)
       if (!result.ok) {
         setNote({ tone: 'error', text: failureText(result, t) })
@@ -145,7 +144,7 @@ function ContextDialog({ provider, name, remote, t, onClose }: DialogProps): Rea
                         </span>
                       )}
                     </div>
-                    {modelSummary(view, model, t).map(line => <p key={line} className={css['description']}>{line}</p>)}
+                    {modelSummary(model, t).map(line => <p key={line} className={css['description']}>{line}</p>)}
                     {editing?.model === model.id && (
                       <EditForm
                         view={view}
@@ -218,53 +217,23 @@ function EditForm({ view, model, form, busy, t, onChange, onCancel, onSave }: Ed
           />
         </div>
       </div>
-      {view.compaction !== undefined && view.compaction.blocked === undefined && (
-        <>
-          <label className={own['field']}>
-            <span className={own['fieldLabel']}>{t('context.thresholdRatio')}</span>
-            <Input
-              className={own['input']}
-              inputMode="decimal"
-              placeholder={String(view.compaction.thresholdRatio)}
-              value={form.thresholdRatio}
-              disabled={busy}
-              onChange={(event) => { onChange({ ...form, thresholdRatio: event.currentTarget.value }) }}
-            />
-            <span className={css['description']}>{t('context.thresholdRatioHint', { value: view.compaction.thresholdRatio })}</span>
-          </label>
-          <label className={own['field']}>
-            <span className={own['fieldLabel']}>{t('context.headroomTokens')}</span>
-            <Input
-              className={own['input']}
-              inputMode="numeric"
-              placeholder={String(view.compaction.headroomTokens)}
-              value={form.headroomTokens}
-              disabled={busy}
-              onChange={(event) => { onChange({ ...form, headroomTokens: event.currentTarget.value }) }}
-            />
-            <span className={css['description']}>{t('context.headroomTokensHint', { value: view.compaction.headroomTokens })}</span>
-          </label>
-        </>
-      )}
       {checked.ok
         ? (
             <>
-              {checked.plan !== undefined && (
-                <p className={css['hint']} role="status">
-                  {t('context.plan', {
-                    trigger: tokens(checked.plan.trigger),
-                    percent: Math.round(checked.plan.trigger / checked.contextWindow * 100),
-                    room: tokens(checked.plan.outputRoom),
-                  })}
-                </p>
-              )}
+              <p className={css['hint']} role="status">
+                {t('context.plan', {
+                  trigger: tokens(checked.trigger),
+                  percent: Math.round(checked.trigger / checked.contextWindow * 100),
+                  room: tokens(checked.outputRoom),
+                })}
+              </p>
               {checked.longContext && <p className={css['warn']}>{t('context.longContext')}</p>}
             </>
           )
         : <p className={css['error']} role="alert">{checked.error}</p>}
       <div className={own['buttons']}>
         <Button variant="outline" size="sm" disabled={busy} onClick={onCancel}>{t('cancel')}</Button>
-        <Button variant="primary" size="sm" disabled={busy || !checked.ok || !changes(checked.change)} onClick={onSave}>{t('context.save')}</Button>
+        <Button variant="primary" size="sm" disabled={busy || !checked.ok || checked.change === undefined} onClick={onSave}>{t('context.save')}</Button>
       </div>
     </div>
   )

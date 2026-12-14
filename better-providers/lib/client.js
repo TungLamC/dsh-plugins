@@ -162,11 +162,8 @@ const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
 	},
 	setContext: { params: [["provider", providerId], ["change", zod.z.strictObject({
 		model: modelId,
-		contextWindow: zod.z.union([zod.z.number().int().min(1).max(1e8), zod.z.null()]).optional(),
-		thresholdRatio: zod.z.union([zod.z.number().gt(0).lte(1), zod.z.null()]).optional(),
-		headroomTokens: zod.z.union([zod.z.number().int().min(1).max(1e8), zod.z.null()]).optional(),
-		revision: zod.z.number().int().min(0),
-		stamp: zod.z.string().max(128).optional()
+		contextWindow: zod.z.union([zod.z.number().int().min(1).max(1e8), zod.z.null()]),
+		revision: zod.z.number().int().min(0)
 	})]] }
 });
 
@@ -757,32 +754,26 @@ function gateParts(presence, parts, composites = [], onError = (error) => {
 }
 
 // src/shared/compaction.ts
-function compactionPlan(input) {
-	const { contextWindow: window, reservedOutput: output, thresholdRatio: ratio, headroomTokens: headroom } = input;
-	if (!(ratio > 0 && ratio <= 1)) return {
-		ok: false,
-		reason: "ratio"
-	};
-	const budget = window - output - headroom;
-	if (budget <= 0) return {
-		ok: false,
-		reason: "no-room"
-	};
-	if ("ratio" in input.retain && input.retain.ratio >= ratio) return {
-		ok: false,
-		reason: "ratio"
-	};
-	const trigger = Math.floor(Math.min(window * ratio, budget));
-	const retained = "tokens" in input.retain ? input.retain.tokens : Math.floor((window - output) * input.retain.ratio);
-	if (retained >= trigger) return {
-		ok: false,
-		reason: "retain"
-	};
+/**
+* When dsh's compaction (dsh-compaction-basic) condenses a conversation on a
+* model, with its default settings, which every agent preset of dsh's web app
+* runs with: at `floor(min(W × 0.8, W − O − 65,536))`, where W is the model's
+* context window and O the output cap dsh reserves for its requests (the cap the
+* route sets for the model, 0 when it sets none). The context card shows it beside
+* each window, and a window too small for compaction to work is refused.
+*/
+const THRESHOLD_RATIO = .8;
+const HEADROOM_TOKENS = 65536;
+const RETAIN_RATIO = .16;
+function compactionPoint(contextWindow, reservedOutput) {
+	const budget = contextWindow - reservedOutput - HEADROOM_TOKENS;
+	if (budget <= 0) return { ok: false };
+	const trigger = Math.floor(Math.min(contextWindow * THRESHOLD_RATIO, budget));
+	if (Math.floor((contextWindow - reservedOutput) * RETAIN_RATIO) >= trigger) return { ok: false };
 	return {
 		ok: true,
 		trigger,
-		outputRoom: window - trigger,
-		retained
+		outputRoom: contextWindow - trigger
 	};
 }
 
@@ -824,73 +815,48 @@ function contextNotes(view, t) {
 			text: t(`context.limitsFailed.${view.limits.reason}`)
 		});
 	}
-	if (view.compaction === void 0) notes.push({
-		tone: "hint",
-		text: t("context.noCompaction")
-	});
-	else if (view.compaction.blocked === "presets") notes.push({
-		tone: "hint",
-		text: t("context.compactionPresets")
-	});
-	else if (view.compaction.blocked !== void 0) notes.push({
-		tone: "warn",
-		text: t("context.compactionExpression")
-	});
 	return notes;
 }
 /** Whether the model's window can be raised: Codex lists it with a maximum above its default. */
 function canRaise(view, model) {
 	return view.limits.status === "read" && model.codex !== void 0 && model.locked === void 0;
 }
-/** When dsh compacts on the model with these settings; undefined when the profile runs no compaction-basic. */
-function planOf(view, model, settings) {
-	if (view.compaction === void 0) return void 0;
-	return compactionPlan({
-		contextWindow: settings.contextWindow,
-		reservedOutput: model.reservedOutput,
-		thresholdRatio: settings.thresholdRatio ?? view.compaction.thresholdRatio,
-		headroomTokens: settings.headroomTokens ?? view.compaction.headroomTokens,
-		retain: view.compaction.retain
-	});
-}
-/** One model's line: its window, what Codex allows, and when dsh compacts. */
-function modelSummary(view, model, t) {
+/** One model's line: what Codex allows, and when dsh compacts. */
+function modelSummary(model, t) {
 	const lines = [];
 	if (model.codex !== void 0) lines.push(model.codex.maxWindow !== void 0 && model.codex.maxWindow > model.codex.defaultWindow ? t("context.codexRange", {
 		default: tokens(model.codex.defaultWindow),
 		max: tokens(model.codex.maxWindow)
 	}) : t("context.codexFixed", { default: tokens(model.codex.defaultWindow) }));
 	else if (model.locked === "not-listed") lines.push(t("context.notListed"));
-	const plan = planOf(view, model, {
-		contextWindow: model.contextWindow,
-		...model.compaction
-	});
-	if (plan?.ok === true) lines.push(t("context.compactsAt", {
-		trigger: tokens(plan.trigger),
-		room: tokens(plan.outputRoom)
+	const point = compactionPoint(model.contextWindow, model.reservedOutput);
+	if (point.ok) lines.push(t("context.compactsAt", {
+		trigger: tokens(point.trigger),
+		room: tokens(point.outputRoom)
 	}));
 	return lines;
 }
 function initialForm(model) {
 	return {
 		window: String(model.contextWindow),
-		windowDefault: false,
-		thresholdRatio: model.compaction.thresholdRatio === void 0 ? "" : String(model.compaction.thresholdRatio),
-		headroomTokens: model.compaction.headroomTokens === void 0 ? "" : String(model.compaction.headroomTokens)
+		windowDefault: false
 	};
 }
 function integer(text) {
 	const value = Number(text.trim().replaceAll(",", "").replaceAll("_", ""));
 	return text.trim() !== "" && Number.isInteger(value) && value > 0 ? value : void 0;
 }
-/** The change an edit makes, checked as the Host checks it; fields left as they were are not sent. */
+/** The change an edit makes, checked as the Host checks it. */
 function checkForm(view, model, form, t) {
 	let contextWindow = model.contextWindow;
-	let windowChange;
+	let change;
 	if (form.windowDefault) {
-		if (model.codex === void 0 && !model.windowSet) windowChange = void 0;
-		else {
-			windowChange = null;
+		if (model.codex !== void 0 || model.windowSet) {
+			change = {
+				model: model.id,
+				contextWindow: null,
+				revision: view.revision
+			};
 			contextWindow = model.codex?.defaultWindow ?? model.contextWindow;
 		}
 	} else {
@@ -909,62 +875,27 @@ function checkForm(view, model, form, t) {
 				ok: false,
 				error: t("context.error.tooLarge", { max: tokens(max) })
 			};
-			windowChange = typed;
+			change = {
+				model: model.id,
+				contextWindow: typed,
+				revision: view.revision
+			};
 			contextWindow = typed;
 		}
 	}
-	const ratioText = form.thresholdRatio.trim();
-	const ratio = ratioText === "" ? void 0 : Number(ratioText);
-	if (ratio !== void 0 && !(ratio > 0 && ratio <= 1)) return {
+	const point = compactionPoint(contextWindow, model.reservedOutput);
+	if (!point.ok) return {
 		ok: false,
-		error: t("context.error.ratio")
-	};
-	const headroomText = form.headroomTokens.trim();
-	const headroom = headroomText === "" ? void 0 : integer(headroomText);
-	if (headroomText !== "" && headroom === void 0) return {
-		ok: false,
-		error: t("context.error.headroom")
-	};
-	const same = (next, before) => next === before ? void 0 : next ?? null;
-	const change = {
-		model: model.id,
-		revision: view.revision,
-		...windowChange === void 0 ? {} : { contextWindow: windowChange }
-	};
-	if (view.compaction !== void 0) {
-		const ratioChange = same(ratio, model.compaction.thresholdRatio);
-		const headroomChange = same(headroom, model.compaction.headroomTokens);
-		if (ratioChange !== void 0) change.thresholdRatio = ratioChange;
-		if (headroomChange !== void 0) change.headroomTokens = headroomChange;
-		if (ratioChange !== void 0 || headroomChange !== void 0) change.stamp = view.compaction.stamp;
-	} else if (ratio !== void 0 || headroom !== void 0) return {
-		ok: false,
-		error: t("context.noCompaction")
-	};
-	if (view.compaction?.blocked !== void 0 && (change.thresholdRatio !== void 0 || change.headroomTokens !== void 0)) return {
-		ok: false,
-		error: t(view.compaction.blocked === "presets" ? "context.compactionPresets" : "context.compactionExpression")
-	};
-	const plan = planOf(view, model, {
-		contextWindow,
-		...ratio === void 0 ? {} : { thresholdRatio: ratio },
-		...headroom === void 0 ? {} : { headroomTokens: headroom }
-	});
-	if (plan !== void 0 && !plan.ok) return {
-		ok: false,
-		error: t(`context.error.${plan.reason}`)
+		error: t("context.error.tooSmall")
 	};
 	return {
 		ok: true,
-		change,
-		...plan === void 0 ? {} : { plan },
+		...change === void 0 ? {} : { change },
 		contextWindow,
+		trigger: point.trigger,
+		outputRoom: point.outputRoom,
 		longContext: contextWindow > LONG_CONTEXT
 	};
-}
-/** Whether the change changes anything. */
-function changes$1(change) {
-	return change.contextWindow !== void 0 || change.thresholdRatio !== void 0 || change.headroomTokens !== void 0;
 }
 /** What a change's outcome does to the dialog: read the models again with a notice, or stay with an error. */
 function contextEffect(outcome, t) {
@@ -980,24 +911,10 @@ function contextEffect(outcome, t) {
 			notice: t("context.outcome.stale"),
 			tone: "warn"
 		};
-		case "partial": return {
-			kind: "reload",
-			notice: t("context.outcome.partial", { detail: outcome.detail }),
-			tone: "warn"
+		case "blocked": return {
+			kind: "error",
+			text: t(`blocked.${outcome.reason}`)
 		};
-		case "blocked":
-			if (outcome.reason === "compaction-expression") return {
-				kind: "error",
-				text: t("context.compactionExpression")
-			};
-			if (outcome.reason === "compaction-presets") return {
-				kind: "error",
-				text: t("context.compactionPresets")
-			};
-			return {
-				kind: "error",
-				text: t(`blocked.${outcome.reason}`)
-			};
 		case "rejected": return {
 			kind: "error",
 			text: t("outcome.rejected", { detail: outcome.detail })
@@ -1323,10 +1240,11 @@ function ContextDialog({ provider, name, remote, t, onClose }) {
 	const save = (model, form) => {
 		if (view === void 0) return;
 		const checked = checkForm(view, model, form, t);
-		if (!checked.ok || !changes$1(checked.change)) return;
+		if (!checked.ok || checked.change === void 0) return;
+		const change = checked.change;
 		setBusy(true);
 		setNote(void 0);
-		settle(() => remote.setContext(provider, checked.change)).then((result) => {
+		settle(() => remote.setContext(provider, change)).then((result) => {
 			setBusy(false);
 			if (!result.ok) {
 				setNote({
@@ -1435,7 +1353,7 @@ function ContextDialog({ provider, name, remote, t, onClose }) {
 										})
 									]
 								}),
-								modelSummary(view, model, t).map((line) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								modelSummary(model, t).map((line) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 									className: RefreshSection_module_css_default["description"],
 									children: line
 								}, line)),
@@ -1525,64 +1443,13 @@ function EditForm({ view, model, form, busy, t, onChange, onCancel, onSave }) {
 					]
 				})]
 			}),
-			view.compaction !== void 0 && view.compaction.blocked === void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-				className: ContextSection_module_css_default["field"],
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: ContextSection_module_css_default["fieldLabel"],
-						children: t("context.thresholdRatio")
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
-						className: ContextSection_module_css_default["input"],
-						inputMode: "decimal",
-						placeholder: String(view.compaction.thresholdRatio),
-						value: form.thresholdRatio,
-						disabled: busy,
-						onChange: (event) => {
-							onChange({
-								...form,
-								thresholdRatio: event.currentTarget.value
-							});
-						}
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: RefreshSection_module_css_default["description"],
-						children: t("context.thresholdRatioHint", { value: view.compaction.thresholdRatio })
-					})
-				]
-			}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-				className: ContextSection_module_css_default["field"],
-				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: ContextSection_module_css_default["fieldLabel"],
-						children: t("context.headroomTokens")
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
-						className: ContextSection_module_css_default["input"],
-						inputMode: "numeric",
-						placeholder: String(view.compaction.headroomTokens),
-						value: form.headroomTokens,
-						disabled: busy,
-						onChange: (event) => {
-							onChange({
-								...form,
-								headroomTokens: event.currentTarget.value
-							});
-						}
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						className: RefreshSection_module_css_default["description"],
-						children: t("context.headroomTokensHint", { value: view.compaction.headroomTokens })
-					})
-				]
-			})] }),
-			checked.ok ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [checked.plan !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+			checked.ok ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 				className: RefreshSection_module_css_default["hint"],
 				role: "status",
 				children: t("context.plan", {
-					trigger: tokens(checked.plan.trigger),
-					percent: Math.round(checked.plan.trigger / checked.contextWindow * 100),
-					room: tokens(checked.plan.outputRoom)
+					trigger: tokens(checked.trigger),
+					percent: Math.round(checked.trigger / checked.contextWindow * 100),
+					room: tokens(checked.outputRoom)
 				})
 			}), checked.longContext && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 				className: RefreshSection_module_css_default["warn"],
@@ -1603,7 +1470,7 @@ function EditForm({ view, model, form, busy, t, onChange, onCancel, onSave }) {
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 					variant: "primary",
 					size: "sm",
-					disabled: busy || !checked.ok || !changes$1(checked.change),
+					disabled: busy || !checked.ok || checked.change === void 0,
 					onClick: onSave,
 					children: t("context.save")
 				})]
@@ -1670,10 +1537,10 @@ const zh$2 = {
 	"refused.catalog-unreachable": "pi.dev 和 npm 都读不到目录，请稍后重试。",
 	"refused.catalog-unknown": "pi.dev 和 npm 上都没有这个服务商的目录。",
 	"refused.catalog-invalid": "pi.dev 和 npm 返回的目录都无法识别。",
-	"context.title": "上下文与压缩",
-	"context.summary": "按 Codex 允许的范围调整每个模型的上下文窗口，以及 dsh 什么时候压缩对话。",
+	"context.title": "上下文窗口",
+	"context.summary": "按 Codex 允许的范围调整每个模型的上下文窗口。",
 	"context.open": "调整",
-	"context.dialogTitle": "{provider} 的上下文与压缩",
+	"context.dialogTitle": "{provider} 的上下文窗口",
 	"context.loading": "正在读取模型和 Codex 的上限…",
 	"context.limitsRead": "上限来自 Codex 给当前账号的模型列表（按 Codex CLI {version} 请求）。",
 	"context.signedOut": "没有登录 Codex 账号，读不到上限，只能恢复默认值。登录后可以调大窗口。",
@@ -1682,9 +1549,6 @@ const zh$2 = {
 	"context.limitsFailed.forbidden": "Codex 拒绝了这个账号读取模型列表，读不到上限。",
 	"context.limitsFailed.unreachable": "暂时连不上 Codex，读不到上限，请稍后重试。",
 	"context.limitsFailed.invalid": "Codex 返回的模型列表无法识别，读不到上限。",
-	"context.noCompaction": "当前 profile 没有运行 compaction-basic，只能调整上下文窗口。",
-	"context.compactionExpression": "compaction-basic 的配置里有 !!js 表达式，不能在这里写入压缩设置，请直接改 cordis.patch.yml。",
-	"context.compactionPresets": "dsh 在每个 agent 预设里各运行一份压缩插件，用的是默认设置，这里不能修改。下面的压缩点按默认设置估算。",
 	"context.window": "上下文窗口",
 	"context.windowSet": "已调整",
 	"context.codexRange": "Codex 默认 {default}，最多 {max}",
@@ -1695,34 +1559,23 @@ const zh$2 = {
 	"context.presetDefault": "默认 {value}",
 	"context.presetMax": "上限 {value}",
 	"context.custom": "自定义",
-	"context.thresholdRatio": "压缩比例",
-	"context.thresholdRatioHint": "窗口用到这个比例就压缩，留空跟随全局（{value}）",
-	"context.headroomTokens": "输出余量",
-	"context.headroomTokensHint": "压缩前至少给输出留这么多 token，留空跟随全局（{value}）",
-	"context.plan": "按这些设置，对话到 {trigger}（窗口的 {percent}%）时压缩，届时留给输出 {room}。",
+	"context.plan": "按这个窗口，对话到 {trigger}（窗口的 {percent}%）时压缩，届时留给输出 {room}。",
 	"context.longContext": "输入超过 272k 后，整次请求按长上下文价计费，订阅额度可能消耗得更快。",
 	"context.save": "保存",
 	"context.error.window": "上下文窗口要填正整数。",
 	"context.error.locked": "读不到这个模型的上限，不能调整窗口，只能恢复默认值。",
 	"context.error.tooLarge": "上下文窗口不能超过 Codex 的上限 {max}。",
-	"context.error.ratio": "压缩比例要在 0 到 1 之间，并且大于保留比例。",
-	"context.error.headroom": "输出余量要填正整数。",
-	"context.error.no-room": "窗口放不下输出余量，压缩无法启动：调大窗口或调小输出余量。",
-	"context.error.retain": "保留的近期对话不小于压缩触发点，压缩无法进行：调大窗口或压缩比例。",
+	"context.error.tooSmall": "窗口太小，dsh 的压缩无法进行。",
 	"context.outcome.applied": "已保存。",
 	"context.outcome.unchanged": "没有需要保存的更改。",
 	"context.outcome.stale": "设置在打开后有改动，已重新读取，请再确认一次。",
-	"context.outcome.partial": "上下文窗口已保存，但压缩设置没有写入：{detail}",
 	"refused.no-context-limits": "这个服务商没有上下文上限可读。",
 	"refused.unknown-model": "dsh 现在不提供这个模型，请重新打开。",
 	"refused.window-locked": "这个模型的窗口不能调整。",
 	"refused.window-too-large": "上下文窗口超过了 Codex 的上限。",
+	"refused.window-too-small": "窗口太小，dsh 的压缩无法进行。",
 	"refused.limits-unknown": "读不到 Codex 的上限，不能调整窗口。",
 	"refused.no-default": "读不到 Codex 的默认值，这个模型无法恢复默认。",
-	"refused.no-compaction": "当前 profile 没有运行 compaction-basic。",
-	"refused.compaction-no-room": "窗口放不下输出余量，压缩无法启动。",
-	"refused.compaction-ratio": "压缩比例要在 0 到 1 之间，并且大于保留比例。",
-	"refused.compaction-retain": "保留的近期对话不小于压缩触发点。",
 	failed: "刷新失败：{message}",
 	"resetRefused.bad-provider": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
 	"resetRefused.unsupported": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
@@ -1784,10 +1637,10 @@ const en$2 = {
 	"refused.catalog-unreachable": "Neither pi.dev nor npm could be read; try again later.",
 	"refused.catalog-unknown": "Neither pi.dev nor npm has a catalog for this provider.",
 	"refused.catalog-invalid": "Neither pi.dev nor npm answered with a catalog that can be read.",
-	"context.title": "Context and compaction",
-	"context.summary": "Set each model's context window within what Codex allows, and when dsh compacts the conversation.",
+	"context.title": "Context window",
+	"context.summary": "Set each model's context window within what Codex allows.",
 	"context.open": "Adjust",
-	"context.dialogTitle": "Context and compaction of {provider}",
+	"context.dialogTitle": "Context windows of {provider}",
 	"context.loading": "Reading the models and Codex's limits…",
 	"context.limitsRead": "Limits come from the model list Codex gives this account (asked as Codex CLI {version}).",
 	"context.signedOut": "No Codex account is signed in, so its limits cannot be read; windows can only go back to their defaults. Sign in to raise them.",
@@ -1796,9 +1649,6 @@ const en$2 = {
 	"context.limitsFailed.forbidden": "Codex refused this account's model list, so its limits cannot be read.",
 	"context.limitsFailed.unreachable": "Codex cannot be reached, so its limits cannot be read; try again later.",
 	"context.limitsFailed.invalid": "Codex answered with a model list that cannot be read, so its limits are unknown.",
-	"context.noCompaction": "This profile does not run compaction-basic; only context windows can be set.",
-	"context.compactionExpression": "compaction-basic's configuration uses a !!js expression, so compaction settings cannot be written here; edit cordis.patch.yml instead.",
-	"context.compactionPresets": "dsh runs a compaction plugin inside each agent preset, with its default settings, and they cannot be changed here. The compaction points below are estimated from those defaults.",
 	"context.window": "Context window",
 	"context.windowSet": "adjusted",
 	"context.codexRange": "Codex default {default}, up to {max}",
@@ -1809,34 +1659,23 @@ const en$2 = {
 	"context.presetDefault": "Default {value}",
 	"context.presetMax": "Maximum {value}",
 	"context.custom": "Custom",
-	"context.thresholdRatio": "Compaction ratio",
-	"context.thresholdRatioHint": "Compacts when this share of the window is used; empty follows the global setting ({value})",
-	"context.headroomTokens": "Output headroom",
-	"context.headroomTokensHint": "Tokens kept free for output before compacting; empty follows the global setting ({value})",
-	"context.plan": "With these settings the conversation compacts at {trigger} ({percent}% of the window), leaving {room} for output.",
+	"context.plan": "With this window the conversation compacts at {trigger} ({percent}% of the window), leaving {room} for output.",
 	"context.longContext": "Past 272k input tokens a whole request is billed at the long-context price, and subscription usage may run out faster.",
 	"context.save": "Save",
 	"context.error.window": "The context window must be a positive whole number.",
 	"context.error.locked": "This model's limits are unknown, so its window can only go back to the default.",
 	"context.error.tooLarge": "The context window cannot exceed Codex's maximum of {max}.",
-	"context.error.ratio": "The compaction ratio must be between 0 and 1, and above the retained share.",
-	"context.error.headroom": "The output headroom must be a positive whole number.",
-	"context.error.no-room": "The window leaves no room for the output headroom, so compaction cannot start: raise the window or lower the headroom.",
-	"context.error.retain": "The recent conversation kept verbatim is not below the compaction point: raise the window or the ratio.",
+	"context.error.tooSmall": "The window is too small for dsh's compaction to work.",
 	"context.outcome.applied": "Saved.",
 	"context.outcome.unchanged": "There is nothing to save.",
 	"context.outcome.stale": "The settings changed since they were opened; they were read again, so check once more.",
-	"context.outcome.partial": "The context window was saved, but the compaction settings were not: {detail}",
 	"refused.no-context-limits": "This provider has no context limits to read.",
 	"refused.unknown-model": "dsh no longer serves this model; open the dialog again.",
 	"refused.window-locked": "This model's window cannot be set.",
 	"refused.window-too-large": "The context window exceeds Codex's maximum.",
+	"refused.window-too-small": "The window is too small for dsh's compaction to work.",
 	"refused.limits-unknown": "Codex's limits cannot be read, so the window cannot be set.",
 	"refused.no-default": "Codex's default cannot be read, so this model cannot go back to it.",
-	"refused.no-compaction": "This profile does not run compaction-basic.",
-	"refused.compaction-no-room": "The window leaves no room for the output headroom, so compaction cannot start.",
-	"refused.compaction-ratio": "The compaction ratio must be between 0 and 1, and above the retained share.",
-	"refused.compaction-retain": "The recent conversation kept verbatim is not below the compaction point.",
 	failed: "Refresh failed: {message}",
 	"resetRefused.bad-provider": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
 	"resetRefused.unsupported": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",

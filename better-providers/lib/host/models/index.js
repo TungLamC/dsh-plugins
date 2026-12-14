@@ -7,8 +7,7 @@
  * plugin to load dsh's own pi-ai: another copy may ship another catalog.
  *
  * On the Codex route it also adjusts each model's context window within what
- * Codex allows the signed-in account (codex-limits.ts), and dsh's compaction on
- * it (context.ts, compaction-settings.ts).
+ * Codex allows the signed-in account (codex-limits.ts, context.ts).
  */
 var __runInitializers = (this && this.__runInitializers) || function (thisArg, initializers, value) {
     var useValue = arguments.length > 2;
@@ -54,7 +53,6 @@ import { guard, Refusal } from "../kit/refusal.js";
 import { createSignIns } from "../kit/sign-ins.js";
 import { registerHost } from "../kit/typert.js";
 import { codexLimits, LimitsFailure } from "./codex-limits.js";
-import { compactionSettings } from "./compaction-settings.js";
 import { createContextService } from "./context.js";
 import { installedCatalog } from "./local.js";
 import { newestCatalog } from "./newest.js";
@@ -121,7 +119,6 @@ let BetterProvidersModels = (() => {
                 context: createContextService({
                     installed,
                     settings,
-                    compaction: compactionSettings(ctx.get('configEditor')),
                     served: {
                         async list(provider, signal) {
                             const listed = await ctx.llm.listModels(provider);

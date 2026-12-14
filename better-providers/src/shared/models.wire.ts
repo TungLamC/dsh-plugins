@@ -128,12 +128,6 @@ export type WindowLock =
   /** Codex allows no window other than its default. */
   | 'fixed'
 
-/** Compaction settings of one model's own; an absent field follows the global setting. */
-export interface ModelCompaction {
-  thresholdRatio?: number
-  headroomTokens?: number
-}
-
 export interface ModelContext {
   id: string
   name: string
@@ -147,7 +141,6 @@ export interface ModelContext {
   codex?: { defaultWindow: number; maxWindow?: number }
   /** Why the window cannot be raised; absent when it can. */
   locked?: WindowLock
-  compaction: ModelCompaction
 }
 
 /** How the limits of the route's service were read. */
@@ -166,26 +159,14 @@ export interface ContextView {
   blocked?: WriteBlock
   /** No settings of this profile hold providers yet: writing copies every shared route into the profile. */
   firstWrite: boolean
-  /** dsh's compaction (compaction-basic) as configured; absent when the profile does not run it. */
-  compaction?: {
-    thresholdRatio: number
-    headroomTokens: number
-    retain: { ratio: number } | { tokens: number }
-    /** Names the configuration read; a change sends it back. */
-    stamp: string
-    /** It cannot be written from here: an expression stands in it, or each agent preset runs its own with the defaults. */
-    blocked?: 'expression' | 'presets'
-  }
 }
 
-/** One model's new settings; null goes back to the default, an absent field stays as it is. */
+/** One model's new window; null goes back to Codex's default. */
 export interface ContextChange {
   model: string
-  contextWindow?: number | null
-  thresholdRatio?: number | null
-  headroomTokens?: number | null
+  contextWindow: number | null
+  /** The `revision` of the view the change was made in. */
   revision: number
-  stamp?: string
 }
 
 export type ContextOutcome =
@@ -193,18 +174,15 @@ export type ContextOutcome =
   | { status: 'unchanged' }
   /** The settings changed since they were read: read them again. */
   | { status: 'stale' }
-  | { status: 'blocked'; reason: WriteBlock | 'compaction-expression' | 'compaction-presets' }
+  | { status: 'blocked'; reason: WriteBlock }
   /** dsh refused the new settings; `detail` is its message. */
   | { status: 'rejected'; detail: string }
-  /** The window was written, but compaction's settings were refused. */
-  | { status: 'partial'; detail: string }
 
 /** Reasons a models request is refused (the bad-request message). */
 export type ModelsRefusal =
   | 'bad-provider' | 'unsupported' | 'pi-ai-mismatch' | 'bad-choice'
   | 'catalog-unreachable' | 'catalog-unknown' | 'catalog-invalid'
-  | 'no-context-limits' | 'unknown-model' | 'window-locked' | 'window-too-large' | 'limits-unknown' | 'no-default'
-  | 'no-compaction' | 'compaction-no-room' | 'compaction-ratio' | 'compaction-retain'
+  | 'no-context-limits' | 'unknown-model' | 'window-locked' | 'window-too-large' | 'window-too-small' | 'limits-unknown' | 'no-default'
 
 const ids = z.array(modelId).max(1000)
 
@@ -217,11 +195,8 @@ export const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
   setContext: {
     params: [['provider', providerId], ['change', z.strictObject({
       model: modelId,
-      contextWindow: z.union([z.number().int().min(1).max(100_000_000), z.null()]).optional(),
-      thresholdRatio: z.union([z.number().gt(0).lte(1), z.null()]).optional(),
-      headroomTokens: z.union([z.number().int().min(1).max(100_000_000), z.null()]).optional(),
+      contextWindow: z.union([z.number().int().min(1).max(100_000_000), z.null()]),
       revision: z.number().int().min(0),
-      stamp: z.string().max(128).optional(),
     })]],
   },
 })
@@ -234,7 +209,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     /** Compare the route with the built-in list it would go back to. */
     'betterProvidersModels/previewReset': (provider: string) => Promise<RemoteResult<ResetPreview>>
     'betterProvidersModels/applyReset': (previewId: string) => Promise<RemoteResult<ApplyOutcome>>
-    /** The route's models with their windows, what the route's service allows, and dsh's compaction on them. */
+    /** The route's models with their windows, and what the route's service allows. */
     'betterProvidersModels/context': (provider: string, signal?: AbortSignal) => Promise<RemoteResult<ContextView>>
     'betterProvidersModels/setContext': (provider: string, change: ContextChange) => Promise<RemoteResult<ContextOutcome>>
   }
