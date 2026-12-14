@@ -113,10 +113,98 @@ export type ApplyOutcome =
   /** dsh refused the new settings; `detail` is its message. */
   | { status: 'rejected'; detail: string }
 
+/** The routes whose context windows are adjusted against what their own service allows. */
+export const CONTEXT_PROVIDERS = ['openai-codex'] as const
+export type ContextProvider = typeof CONTEXT_PROVIDERS[number]
+
+export function hasContextLimits(provider: string): provider is ContextProvider {
+  return (CONTEXT_PROVIDERS as readonly string[]).includes(provider)
+}
+
+/** Why a model's window cannot be set here. */
+export type WindowLock =
+  /** Codex does not list the model for this account. */
+  | 'not-listed'
+  /** Codex allows no window other than its default. */
+  | 'fixed'
+
+/** Compaction settings of one model's own; an absent field follows the global setting. */
+export interface ModelCompaction {
+  thresholdRatio?: number
+  headroomTokens?: number
+}
+
+export interface ModelContext {
+  id: string
+  name: string
+  /** The window dsh serves the model with. */
+  contextWindow: number
+  /** The output cap dsh's compaction reserves for its requests; 0 when none is configured. */
+  reservedOutput: number
+  /** The route's settings state the window themselves. */
+  windowSet: boolean
+  /** The window Codex uses by default and the largest it allows, when it lists the model. */
+  codex?: { defaultWindow: number; maxWindow?: number }
+  /** Why the window cannot be raised; absent when it can. */
+  locked?: WindowLock
+  compaction: ModelCompaction
+}
+
+/** How the limits of the route's service were read. */
+export type LimitsStatus =
+  | { status: 'read'; clientVersion: string }
+  | { status: 'signed-out' }
+  | { status: 'failed'; reason: 'auth-expired' | 'refresh-failed' | 'forbidden' | 'unreachable' | 'invalid' }
+
+export interface ContextView {
+  provider: string
+  models: ModelContext[]
+  limits: LimitsStatus
+  /** Revision of the route's settings read; a change sends it back. */
+  revision: number
+  /** The route's settings cannot be written from here. */
+  blocked?: WriteBlock
+  /** No settings of this profile hold providers yet: writing copies every shared route into the profile. */
+  firstWrite: boolean
+  /** dsh's compaction (compaction-basic) as configured; absent when the profile does not run it. */
+  compaction?: {
+    thresholdRatio: number
+    headroomTokens: number
+    retain: { ratio: number } | { tokens: number }
+    /** Names the configuration read; a change sends it back. */
+    stamp: string
+    /** It cannot be written from here: an expression stands in it, or each agent preset runs its own with the defaults. */
+    blocked?: 'expression' | 'presets'
+  }
+}
+
+/** One model's new settings; null goes back to the default, an absent field stays as it is. */
+export interface ContextChange {
+  model: string
+  contextWindow?: number | null
+  thresholdRatio?: number | null
+  headroomTokens?: number | null
+  revision: number
+  stamp?: string
+}
+
+export type ContextOutcome =
+  | { status: 'applied' }
+  | { status: 'unchanged' }
+  /** The settings changed since they were read: read them again. */
+  | { status: 'stale' }
+  | { status: 'blocked'; reason: WriteBlock | 'compaction-expression' | 'compaction-presets' }
+  /** dsh refused the new settings; `detail` is its message. */
+  | { status: 'rejected'; detail: string }
+  /** The window was written, but compaction's settings were refused. */
+  | { status: 'partial'; detail: string }
+
 /** Reasons a models request is refused (the bad-request message). */
 export type ModelsRefusal =
   | 'bad-provider' | 'unsupported' | 'pi-ai-mismatch' | 'bad-choice'
   | 'catalog-unreachable' | 'catalog-unknown' | 'catalog-invalid'
+  | 'no-context-limits' | 'unknown-model' | 'window-locked' | 'window-too-large' | 'limits-unknown' | 'no-default'
+  | 'no-compaction' | 'compaction-no-room' | 'compaction-ratio' | 'compaction-retain'
 
 const ids = z.array(modelId).max(1000)
 
@@ -125,6 +213,17 @@ export const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
   apply: { params: [['previewId', z.uuid()], ['choice', z.strictObject({ add: ids, keep: ids })]] },
   previewReset: { params: [['provider', providerId]] },
   applyReset: { params: [['previewId', z.uuid()]] },
+  context: { params: [['provider', providerId]], signal: true },
+  setContext: {
+    params: [['provider', providerId], ['change', z.strictObject({
+      model: modelId,
+      contextWindow: z.union([z.number().int().min(1).max(100_000_000), z.null()]).optional(),
+      thresholdRatio: z.union([z.number().gt(0).lte(1), z.null()]).optional(),
+      headroomTokens: z.union([z.number().int().min(1).max(100_000_000), z.null()]).optional(),
+      revision: z.number().int().min(0),
+      stamp: z.string().max(128).optional(),
+    })]],
+  },
 })
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -135,6 +234,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     /** Compare the route with the built-in list it would go back to. */
     'betterProvidersModels/previewReset': (provider: string) => Promise<RemoteResult<ResetPreview>>
     'betterProvidersModels/applyReset': (previewId: string) => Promise<RemoteResult<ApplyOutcome>>
+    /** The route's models with their windows, what the route's service allows, and dsh's compaction on them. */
+    'betterProvidersModels/context': (provider: string, signal?: AbortSignal) => Promise<RemoteResult<ContextView>>
+    'betterProvidersModels/setContext': (provider: string, change: ContextChange) => Promise<RemoteResult<ContextOutcome>>
   }
   interface TypertRemoteNamespaceMap {
     betterProvidersModels: TypertRemoteNamespace<'betterProvidersModels'>

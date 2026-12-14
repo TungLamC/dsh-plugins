@@ -15,6 +15,7 @@ import { Context } from '@deepseek-ai/cordis'
 import * as llmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import type { PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { builtinProviders, getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
+import { createContextService } from '../../src/host/models/context.ts'
 import { OFFERED_COMPAT } from '../../src/host/models/entry.ts'
 import { installedCatalog } from '../../src/host/models/local.ts'
 import { piDevCatalog } from '../../src/host/models/pi-dev.ts'
@@ -202,5 +203,32 @@ describe('model refresh with llm-pi-ai', () => {
     const preview = await sync.preview('kimi-coding', signal)
     const outcome = await sync.apply(preview.id, { add: ['k3.1-pro'], keep: [] })
     expect(outcome).toMatchObject({ status: 'rejected', detail: expect.stringContaining('modelOverrides') })
+  })
+})
+
+describe('context windows with llm-pi-ai', () => {
+  it('writes a window llm-pi-ai accepts, as an override and in the route\'s own list, and removes it again', async () => {
+    const check = await piAiCheck()
+    const installed = installedCatalog()
+    const codex = [...installed.route('openai-codex')!.models].map(([id, model]) => ({ id, name: model.name, contextWindow: model.contextWindow!, reservedOutput: 0 }))
+    const limits = new Map(codex.map(model => [model.id, { defaultWindow: model.contextWindow, maxWindow: 872_000 }]))
+    const context = (settings: RouteSettings) => createContextService({
+      served: { list: async () => codex },
+      limits: { read: async () => ({ status: 'read', limits: { clientVersion: '0.177.4', models: limits } }) },
+      installed,
+      settings,
+      compaction: { read: () => undefined, write: async () => {} },
+    })
+    const model = codex[0]!.id
+
+    const overridden = checkedSettings(check)
+    await expect(context(overridden).change('openai-codex', { model, contextWindow: 872_000, revision: 0 }, signal)).resolves.toEqual({ status: 'applied' })
+    expect(overridden.providers['openai-codex']).toEqual({ modelOverrides: { [model]: { contextWindow: 872_000 } } })
+    await expect(context(overridden).change('openai-codex', { model, contextWindow: null, revision: 1 }, signal)).resolves.toEqual({ status: 'applied' })
+    expect(overridden.providers['openai-codex']).toEqual({})
+
+    const listed = checkedSettings(check, { 'openai-codex': { models: codex.map(entry => ({ id: entry.id })) } })
+    await expect(context(listed).change('openai-codex', { model, contextWindow: 600_000, revision: 0 }, signal)).resolves.toEqual({ status: 'applied' })
+    expect(listed.providers['openai-codex']!.models![0]).toEqual({ id: model, contextWindow: 600_000 })
   })
 })

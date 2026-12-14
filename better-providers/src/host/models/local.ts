@@ -18,7 +18,7 @@ export function installedCatalog(): InstalledCatalog {
       if (entry === undefined || models.length === 0) return undefined
       const apis = new Set(models.map(model => model.api))
       const route: InstalledRoute = {
-        models: new Map(models.map(model => [model.id, { name: model.name }])),
+        models: new Map(models.map(model => [model.id, { name: model.name, contextWindow: model.contextWindow }])),
         ...apis.size === 1 ? { api: [...apis][0]! } : {},
         ...entry.baseUrl === undefined ? {} : { baseUrl: entry.baseUrl },
       }

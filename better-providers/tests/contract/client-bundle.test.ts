@@ -173,7 +173,7 @@ describe('lib/client.js', () => {
     host.stop()
   })
 
-  it('shows the refresh row while the models part runs', async () => {
+  it('shows the refresh row and the context row while the models part runs', async () => {
     const { exports } = loadBundle()
     const host = fakeContext()
     await exports.apply(host.ctx)
@@ -183,6 +183,7 @@ describe('lib/client.js', () => {
     expect(host.live()).toEqual([
       expect.objectContaining({ name: 'settings.models.provider-card', key: 'llm-pi-ai' }),
       expect.objectContaining({ name: 'better-providers.provider-card', id: 'better-providers-models', order: 20, locale: 'better-providers-models' }),
+      expect.objectContaining({ name: 'better-providers.provider-card', id: 'better-providers-models-context', order: 25, locale: 'better-providers-models' }),
     ])
     host.presence.push(parts({}))
     await settle()

@@ -15,6 +15,8 @@ async function host(): Promise<{ ctx: Context; registered: string[] }> {
   const registered: string[] = []
   ctx.reflect.provide('typert', { register: (contribution: { package: string }) => { registered.push(contribution.package); return () => {} } })
   ctx.reflect.provide('settings', { describe: () => [], mutate: async () => {} })
+  ctx.reflect.provide('llm', { listModels: async () => [], resolveModelInfo: async () => ({}) })
+  ctx.reflect.provide('credentials', { readRecord: async () => undefined, modifyRecord: async () => undefined })
   await ctx.plugin(Main)
   await ctx.plugin(Models)
   return { ctx, registered }
@@ -29,6 +31,11 @@ describe('models row', () => {
   it('refuses a route pi-ai ships no chat model for as a bad request', async () => {
     const { ctx } = await host()
     await expect(ctx.betterProvidersModels.preview('my-gateway', new AbortController().signal)).rejects.toMatchObject({ code: 'gateway/bad-request', message: 'unsupported' })
+  })
+
+  it('refuses the context of a route whose service sets no limits as a bad request', async () => {
+    const { ctx } = await host()
+    await expect(ctx.betterProvidersModels.context('xai', new AbortController().signal)).rejects.toMatchObject({ code: 'gateway/bad-request', message: 'no-context-limits' })
   })
 
   it('answers a preview it does not hold as expired', async () => {

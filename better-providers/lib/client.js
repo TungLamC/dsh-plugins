@@ -139,6 +139,11 @@ const CATALOG_SOURCES = {
 		url: () => "https://www.npmjs.com/package/@earendil-works/pi-ai"
 	}
 };
+/** The routes whose context windows are adjusted against what their own service allows. */
+const CONTEXT_PROVIDERS = ["openai-codex"];
+function hasContextLimits(provider) {
+	return CONTEXT_PROVIDERS.includes(provider);
+}
 const ids = zod.z.array(modelId).max(1e3);
 const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
 	preview: {
@@ -150,7 +155,19 @@ const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
 		keep: ids
 	})]] },
 	previewReset: { params: [["provider", providerId]] },
-	applyReset: { params: [["previewId", zod.z.uuid()]] }
+	applyReset: { params: [["previewId", zod.z.uuid()]] },
+	context: {
+		params: [["provider", providerId]],
+		signal: true
+	},
+	setContext: { params: [["provider", providerId], ["change", zod.z.strictObject({
+		model: modelId,
+		contextWindow: zod.z.union([zod.z.number().int().min(1).max(1e8), zod.z.null()]).optional(),
+		thresholdRatio: zod.z.union([zod.z.number().gt(0).lte(1), zod.z.null()]).optional(),
+		headroomTokens: zod.z.union([zod.z.number().int().min(1).max(1e8), zod.z.null()]).optional(),
+		revision: zod.z.number().int().min(0),
+		stamp: zod.z.string().max(128).optional()
+	})]] }
 });
 
 // src/shared/oauth.wire.ts
@@ -310,11 +327,11 @@ const FORM_COPY = {
 };
 
 // \0dsh-css:src/client/kit/row-config.module.css.mjs
-const tag$4 = "dsh-better-providers/kit/row-config.module.css";
-if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$4}"]`) === null) {
+const tag$5 = "dsh-better-providers/kit/row-config.module.css";
+if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$5}"]`) === null) {
 	const style = document.createElement("style");
 	style.dataset.plugin = "dsh-better-providers";
-	style.dataset.pluginCss = tag$4;
+	style.dataset.pluginCss = tag$5;
 	style.textContent = ".ywlfQq_field{align-items:center;gap:8px;padding:12px 0;display:flex}.ywlfQq_field+.ywlfQq_field{border-top:.5px solid var(--dsw-alias-border-l2)}.ywlfQq_label{min-width:0;color:var(--dsw-alias-label-primary);flex:1;font-size:13px;font-weight:500;line-height:1.5}.ywlfQq_badges{align-items:center;gap:8px;display:inline-flex}.ywlfQq_reset{font:inherit;color:var(--dsw-alias-label-secondary);cursor:pointer;background:0 0;border:none;padding:0;font-size:12px;line-height:1.5}.ywlfQq_reset:hover:not(:disabled){color:var(--dsw-alias-label-primary)}.ywlfQq_reset:disabled{cursor:default}";
 	document.head.appendChild(style);
 }
@@ -521,11 +538,11 @@ function useFollowed(open, key) {
 }
 
 // \0dsh-css:src/client/codex-fast/FastToggle.module.css.mjs
-const tag$3 = "dsh-better-providers/codex-fast/FastToggle.module.css";
-if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$3}"]`) === null) {
+const tag$4 = "dsh-better-providers/codex-fast/FastToggle.module.css";
+if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$4}"]`) === null) {
 	const style = document.createElement("style");
 	style.dataset.plugin = "dsh-better-providers";
-	style.dataset.pluginCss = tag$3;
+	style.dataset.pluginCss = tag$4;
 	style.textContent = "._6NfPzW_wrap{align-items:center;margin-right:-8px;display:inline-flex;position:relative}._6NfPzW_bolt{border-radius:var(--dsw-radius-sm);height:28px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:none;justify-content:center;align-items:center;padding:0 2px;display:inline-flex}._6NfPzW_bolt:hover:not(:disabled){color:var(--dsw-alias-label-secondary)}._6NfPzW_bolt:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}._6NfPzW_bolt:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}._6NfPzW_on,._6NfPzW_on:hover:not(:disabled){color:var(--dsw-alias-state-business-primary)}._6NfPzW_on:disabled{color:var(--dsw-alias-state-business-primary);opacity:.6}._6NfPzW_error{color:var(--dsw-alias-state-error-primary);white-space:nowrap;margin-bottom:4px;font-size:12px;line-height:18px;position:absolute;bottom:100%;right:0}";
 	document.head.appendChild(style);
 }
@@ -739,249 +756,253 @@ function gateParts(presence, parts, composites = [], onError = (error) => {
 	};
 }
 
-// src/client/models/locales.ts
-/** Copy of the models part: the row on provider cards, and the preview dialogs of its refresh and its reset. */
-const NS$2 = "better-providers-models";
-const zh$2 = {
-	title: "模型列表",
-	source: "模型来源：",
-	refresh: "刷新模型",
-	reset: "重置模型",
-	dialogTitle: "刷新 {provider} 的模型",
-	loading: "正在从 pi.dev 和 npm 拉取模型列表…",
-	resetDialogTitle: "重置 {provider} 的模型",
-	resetLoading: "正在对比内置模型列表…",
-	resetIntro: "重置会删除这个服务商设置里的模型列表，改用 dsh 自带的内置列表，之后跟着 dsh 的升级变化。",
-	resetCapability: "随列表写入的输出上限（defaultMaxTokens：{value}）会一起删除。",
-	resetBuiltIn: "这个服务商用的已经是内置模型列表，没有需要重置的。",
-	"group.added": "新增 {count}",
-	"group.removed": "已下架 {count}",
-	"group.skipped": "无法添加 {count}",
-	"group.unchanged": "未变化 {count}",
-	"group.restored": "恢复 {count}",
-	"group.dropped": "不再提供 {count}",
-	"group.replaced": "改用内置信息 {count}",
-	"hint.removed": "最新目录里已经没有这些模型，勾选的会保留在列表里。",
-	"hint.restored": "内置列表里有、现在的列表里没有的模型。",
-	"hint.dropped": "内置列表里没有这些模型。还需要的话，重置后再刷新模型。",
-	"hint.replaced": "这些模型在列表里带有自己的设置，重置后以内置目录的信息为准。",
-	inherited: "内置目录里已有，沿用目录里的全部信息",
-	"skip.api": "协议和这个服务商不同",
-	"skip.endpoint": "接口地址和这个服务商不同",
-	"skip.invalid": "目录数据不完整",
-	showUnchanged: "展开未变化的模型",
-	hideUnchanged: "收起未变化的模型",
-	upToDate: "模型列表和最新目录一致。",
-	sourceSeparator: "、",
-	"origin.pi.dev": "对比的是 pi.dev 上 {time} 发布的目录。",
-	"origin.pi.dev.undated": "对比的是 pi.dev 上的目录。",
-	"origin.npm": "对比的是 npm 上 @earendil-works/pi-ai {version} 的目录，{time} 生成。",
-	"origin.unavailable": "{sources} 这次没读到，没有和它比较。",
-	firstWrite: "这是当前 profile 第一次写入服务商设置：所有共享的服务商配置会一起复制进 profile，之后修改共享配置不再影响这个 profile。",
-	"blocked.expression": "这个服务商的设置用了 !!js 表达式，不能在这里写入，请直接改 cordis.patch.yml。",
-	"blocked.overridden": "llm-pi-ai 的设置被家目录的 cordis.patch.yml 或命令行参数覆盖，不能在这里写入。",
-	apply: "写入",
-	resetApply: "重置",
-	cancel: "取消",
-	close: "关闭",
-	retry: "重试",
-	"outcome.applied": "模型列表已更新。",
-	"outcome.reset": "已恢复内置模型列表。",
-	"outcome.unchanged": "没有需要写入的更改。",
-	"outcome.stale": "设置在预览后有改动，已重新对比。",
-	"outcome.rejected": "dsh 拒绝了新的设置：{detail}",
-	"refused.bad-provider": "这个服务商不在 pi-ai 内置目录里，无法刷新。",
-	"refused.unsupported": "这个服务商不在 pi-ai 内置目录里，无法刷新。",
-	"refused.pi-ai-mismatch": "插件和 dsh 加载的不是同一份 pi-ai，无法刷新。",
-	"refused.bad-choice": "勾选的模型和预览对不上，请重新打开。",
-	"refused.catalog-unreachable": "pi.dev 和 npm 都读不到目录，请稍后重试。",
-	"refused.catalog-unknown": "pi.dev 和 npm 上都没有这个服务商的目录。",
-	"refused.catalog-invalid": "pi.dev 和 npm 返回的目录都无法识别。",
-	failed: "刷新失败：{message}",
-	"resetRefused.bad-provider": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
-	"resetRefused.unsupported": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
-	"resetRefused.pi-ai-mismatch": "插件和 dsh 加载的不是同一份 pi-ai，无法重置。",
-	resetFailed: "重置失败：{message}"
-};
-const en$2 = {
-	title: "Model list",
-	source: "Source: ",
-	refresh: "Refresh models",
-	reset: "Reset models",
-	dialogTitle: "Refresh {provider} models",
-	loading: "Fetching the model list from pi.dev and npm…",
-	resetDialogTitle: "Reset {provider} models",
-	resetLoading: "Comparing with the built-in model list…",
-	resetIntro: "A reset removes the model list from this provider's settings and goes back to the built-in list dsh ships, which then changes as dsh is upgraded.",
-	resetCapability: "The output limit written with the list (defaultMaxTokens: {value}) is removed too.",
-	resetBuiltIn: "This provider already uses the built-in model list; there is nothing to reset.",
-	"group.added": "New {count}",
-	"group.removed": "Withdrawn {count}",
-	"group.skipped": "Cannot be added {count}",
-	"group.unchanged": "Unchanged {count}",
-	"group.restored": "Restored {count}",
-	"group.dropped": "No longer served {count}",
-	"group.replaced": "Back to built-in details {count}",
-	"hint.removed": "The newest catalog no longer lists these models; checked ones stay in the list.",
-	"hint.restored": "In the built-in list but not in the current one.",
-	"hint.dropped": "The built-in list does not have these models. To get them back, refresh models after the reset.",
-	"hint.replaced": "The list gives these models settings of their own; after the reset the built-in catalog describes them.",
-	inherited: "In the built-in catalog; keeps everything the catalog knows",
-	"skip.api": "Uses another protocol than this provider",
-	"skip.endpoint": "Uses another endpoint than this provider",
-	"skip.invalid": "Incomplete catalog data",
-	showUnchanged: "Show unchanged models",
-	hideUnchanged: "Hide unchanged models",
-	upToDate: "The model list matches the newest catalog.",
-	sourceSeparator: ", ",
-	"origin.pi.dev": "Compared with the catalog pi.dev published at {time}.",
-	"origin.pi.dev.undated": "Compared with pi.dev's catalog.",
-	"origin.npm": "Compared with the catalog of @earendil-works/pi-ai {version} on npm, generated at {time}.",
-	"origin.unavailable": "{sources} could not be read this time, so it was not compared.",
-	firstWrite: "This is the first provider setting this profile writes: every shared provider configuration is copied into the profile, and later changes to the shared configuration no longer reach it.",
-	"blocked.expression": "This provider's settings use a !!js expression and cannot be written here; edit cordis.patch.yml instead.",
-	"blocked.overridden": "The llm-pi-ai settings are overridden by the home cordis.patch.yml or a command-line option and cannot be written here.",
-	apply: "Write",
-	resetApply: "Reset",
-	cancel: "Cancel",
-	close: "Close",
-	retry: "Retry",
-	"outcome.applied": "The model list is updated.",
-	"outcome.reset": "The built-in model list is restored.",
-	"outcome.unchanged": "There is nothing to write.",
-	"outcome.stale": "The settings changed after the preview; compared again.",
-	"outcome.rejected": "dsh refused the new settings: {detail}",
-	"refused.bad-provider": "This provider is not in pi-ai's built-in catalog and cannot be refreshed.",
-	"refused.unsupported": "This provider is not in pi-ai's built-in catalog and cannot be refreshed.",
-	"refused.pi-ai-mismatch": "This plugin and dsh load different copies of pi-ai, so models cannot be refreshed.",
-	"refused.bad-choice": "The checked models do not match the preview; open it again.",
-	"refused.catalog-unreachable": "Neither pi.dev nor npm could be read; try again later.",
-	"refused.catalog-unknown": "Neither pi.dev nor npm has a catalog for this provider.",
-	"refused.catalog-invalid": "Neither pi.dev nor npm answered with a catalog that can be read.",
-	failed: "Refresh failed: {message}",
-	"resetRefused.bad-provider": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
-	"resetRefused.unsupported": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
-	"resetRefused.pi-ai-mismatch": "This plugin and dsh load different copies of pi-ai, so models cannot be reset.",
-	resetFailed: "Reset failed: {message}"
-};
-
-// \0dsh-css:src/client/models/RefreshSection.module.css.mjs
-const tag$2 = "dsh-better-providers/models/RefreshSection.module.css";
-if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$2}"]`) === null) {
-	const style = document.createElement("style");
-	style.dataset.plugin = "dsh-better-providers";
-	style.dataset.pluginCss = tag$2;
-	style.textContent = "._6jk5xq_panel{border-top:.5px solid var(--dsw-alias-border-l2);min-width:0;color:var(--dsw-alias-label-primary);flex-direction:column;gap:10px;padding-top:12px;font-size:13px;line-height:20px;display:flex}._6jk5xq_header{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;display:flex}._6jk5xq_actions{flex:none;gap:8px;display:flex}._6jk5xq_hint{color:var(--dsw-alias-label-secondary);margin:0}._6jk5xq_source{min-width:0;color:var(--dsw-alias-label-secondary);text-overflow:ellipsis;white-space:nowrap;flex:1 1 0;overflow:hidden}._6jk5xq_url{font-family:var(--ds-font-family-code);font-size:12px}._6jk5xq_warn{color:var(--dsw-alias-state-warn-primary);margin:0}._6jk5xq_error{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:0}._6jk5xq_description{color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;margin:0;font-size:12px;line-height:18px}._6jk5xq_modal{width:min(520px,100%)}._6jk5xq_dialog{min-width:0;max-height:min(60vh,560px);color:var(--dsw-alias-label-primary);flex-direction:column;gap:12px;font-size:13px;line-height:20px;display:flex;overflow-y:auto}._6jk5xq_groups{border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-module-platform);flex-direction:column;gap:12px;min-width:0;padding:12px 14px;display:flex}._6jk5xq_group{flex-direction:column;gap:4px;min-width:0;display:flex}._6jk5xq_group+._6jk5xq_group{border-top:.5px solid var(--dsw-alias-border-l2);padding-top:12px}._6jk5xq_label{color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:18px}._6jk5xq_items{flex-direction:column;margin:0;padding:0;list-style:none;display:flex}._6jk5xq_item{flex-direction:column;gap:2px;min-width:0;padding:8px 0;display:flex}._6jk5xq_item+._6jk5xq_item{border-top:1px dashed var(--dsw-alias-border-l3)}._6jk5xq_itemLine{flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;display:flex}._6jk5xq_itemName{font-weight:500}label._6jk5xq_itemLine{cursor:pointer}label._6jk5xq_itemLine:has(._6jk5xq_check:disabled){cursor:default}._6jk5xq_check{width:14px;height:14px;accent-color:var(--dsw-alias-brand-primary);cursor:inherit;flex:none;align-self:center;margin:0}._6jk5xq_check:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}._6jk5xq_check:disabled{opacity:.5}._6jk5xq_item[data-checkable]>._6jk5xq_description{padding-left:22px}._6jk5xq_itemId{color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code);overflow-wrap:anywhere;font-size:12px}._6jk5xq_toggle{width:100%;height:20px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:0;border-radius:4px;flex:none;align-items:center;gap:8px;padding:0;display:flex}._6jk5xq_toggle:before,._6jk5xq_toggle:after{content:\"\";border-top:1px dashed var(--dsw-alias-border-l3);flex:1}._6jk5xq_toggle:hover,._6jk5xq_toggle:focus-visible{color:var(--dsw-alias-label-primary)}._6jk5xq_toggle:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}._6jk5xq_chevron{transition:transform .16s;display:inline-flex}._6jk5xq_toggle[aria-expanded=true] ._6jk5xq_chevron{transform:rotate(180deg)}@media (prefers-reduced-motion:reduce){._6jk5xq_chevron{transition:none}}@media (pointer:coarse){._6jk5xq_panel button{min-height:44px}}";
-	document.head.appendChild(style);
+// src/shared/compaction.ts
+function compactionPlan(input) {
+	const { contextWindow: window, reservedOutput: output, thresholdRatio: ratio, headroomTokens: headroom } = input;
+	if (!(ratio > 0 && ratio <= 1)) return {
+		ok: false,
+		reason: "ratio"
+	};
+	const budget = window - output - headroom;
+	if (budget <= 0) return {
+		ok: false,
+		reason: "no-room"
+	};
+	if ("ratio" in input.retain && input.retain.ratio >= ratio) return {
+		ok: false,
+		reason: "ratio"
+	};
+	const trigger = Math.floor(Math.min(window * ratio, budget));
+	const retained = "tokens" in input.retain ? input.retain.tokens : Math.floor((window - output) * input.retain.ratio);
+	if (retained >= trigger) return {
+		ok: false,
+		reason: "retain"
+	};
+	return {
+		ok: true,
+		trigger,
+		outputRoom: window - trigger,
+		retained
+	};
 }
-var RefreshSection_module_css_default = {
-	"actions": "_6jk5xq_actions",
-	"check": "_6jk5xq_check",
-	"chevron": "_6jk5xq_chevron",
-	"description": "_6jk5xq_description",
-	"dialog": "_6jk5xq_dialog",
-	"error": "_6jk5xq_error",
-	"group": "_6jk5xq_group",
-	"groups": "_6jk5xq_groups",
-	"header": "_6jk5xq_header",
-	"hint": "_6jk5xq_hint",
-	"item": "_6jk5xq_item",
-	"itemId": "_6jk5xq_itemId",
-	"itemLine": "_6jk5xq_itemLine",
-	"itemName": "_6jk5xq_itemName",
-	"items": "_6jk5xq_items",
-	"label": "_6jk5xq_label",
-	"modal": "_6jk5xq_modal",
-	"panel": "_6jk5xq_panel",
-	"source": "_6jk5xq_source",
-	"toggle": "_6jk5xq_toggle",
-	"url": "_6jk5xq_url",
-	"warn": "_6jk5xq_warn"
-};
 
-// src/client/models/Groups.tsx
-/** The groups of models a preview dialog lists, shared by the refresh and the reset dialogs. */
-/** The groups in a tinted panel: a solid line between groups, a dashed one between models. */
-function Groups({ groups, disabled = false, onCheck }) {
-	if (groups.length === 0) return null;
-	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-		className: RefreshSection_module_css_default["groups"],
-		children: groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: RefreshSection_module_css_default["group"],
-			children: [
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-					className: RefreshSection_module_css_default["label"],
-					children: group.heading
-				}),
-				group.hint !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-					className: RefreshSection_module_css_default["description"],
-					children: group.hint
-				}),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
-					className: RefreshSection_module_css_default["items"],
-					children: group.items.map((item) => {
-						const kind = group.kind;
-						const text = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: RefreshSection_module_css_default["itemName"],
-							children: item.name
-						}), item.name !== item.id && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
-							className: RefreshSection_module_css_default["itemId"],
-							children: item.id
-						})] });
-						const checkable = item.checked !== void 0 && (kind === "added" || kind === "removed");
-						return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
-							className: RefreshSection_module_css_default["item"],
-							"data-checkable": checkable || void 0,
-							children: [checkable ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-								className: RefreshSection_module_css_default["itemLine"],
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
-									type: "checkbox",
-									className: RefreshSection_module_css_default["check"],
-									checked: item.checked,
-									disabled,
-									onChange: (event) => {
-										onCheck?.(kind, item.id, event.target.checked);
-									}
-								}), text]
-							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: RefreshSection_module_css_default["itemLine"],
-								children: text
-							}), item.details.map((detail) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: RefreshSection_module_css_default["description"],
-								children: detail
-							}, detail))]
-						}, item.id);
-					})
-				})
-			]
-		}, group.kind))
+// src/client/models/context-model.ts
+/** Above this many input tokens a Codex request is billed at the long-context price. */
+const LONG_CONTEXT = 272e3;
+/** A token count as people read it: 272k, 1.05M. */
+function tokens(value) {
+	if (value >= 1e6) return `${Number((value / 1e6).toFixed(2))}M`;
+	if (value >= 1e3) return `${Number((value / 1e3).toFixed(1))}k`;
+	return String(value);
+}
+/** What the dialog says above the models. */
+function contextNotes(view, t) {
+	const notes = [];
+	if (view.blocked !== void 0) notes.push({
+		tone: "error",
+		text: t(`blocked.${view.blocked}`)
+	});
+	else if (view.firstWrite) notes.push({
+		tone: "warn",
+		text: t("firstWrite")
+	});
+	switch (view.limits.status) {
+		case "read":
+			notes.push({
+				tone: "hint",
+				text: t("context.limitsRead", { version: view.limits.clientVersion })
+			});
+			break;
+		case "signed-out":
+			notes.push({
+				tone: "warn",
+				text: t("context.signedOut")
+			});
+			break;
+		case "failed": notes.push({
+			tone: "warn",
+			text: t(`context.limitsFailed.${view.limits.reason}`)
+		});
+	}
+	if (view.compaction === void 0) notes.push({
+		tone: "hint",
+		text: t("context.noCompaction")
+	});
+	else if (view.compaction.blocked === "presets") notes.push({
+		tone: "hint",
+		text: t("context.compactionPresets")
+	});
+	else if (view.compaction.blocked !== void 0) notes.push({
+		tone: "warn",
+		text: t("context.compactionExpression")
+	});
+	return notes;
+}
+/** Whether the model's window can be raised: Codex lists it with a maximum above its default. */
+function canRaise(view, model) {
+	return view.limits.status === "read" && model.codex !== void 0 && model.locked === void 0;
+}
+/** When dsh compacts on the model with these settings; undefined when the profile runs no compaction-basic. */
+function planOf(view, model, settings) {
+	if (view.compaction === void 0) return void 0;
+	return compactionPlan({
+		contextWindow: settings.contextWindow,
+		reservedOutput: model.reservedOutput,
+		thresholdRatio: settings.thresholdRatio ?? view.compaction.thresholdRatio,
+		headroomTokens: settings.headroomTokens ?? view.compaction.headroomTokens,
+		retain: view.compaction.retain
 	});
 }
-/** A dashed divider with a chevron in its middle; the chevron turns over when the folded groups open. */
-function Folded({ children, showLabel, hideLabel }) {
-	const [open, setOpen] = (0, react.useState)(false);
-	const id = (0, react.useId)();
-	const label = open ? hideLabel : showLabel;
-	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-		type: "button",
-		className: RefreshSection_module_css_default["toggle"],
-		"aria-expanded": open,
-		"aria-controls": id,
-		"aria-label": label,
-		title: label,
-		onClick: () => {
-			setOpen((value) => !value);
-		},
-		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-			className: RefreshSection_module_css_default["chevron"],
-			"aria-hidden": "true",
-			children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, { size: 14 })
-		})
-	}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-		id,
-		hidden: !open,
-		children: open && children
-	})] });
+/** One model's line: its window, what Codex allows, and when dsh compacts. */
+function modelSummary(view, model, t) {
+	const lines = [];
+	if (model.codex !== void 0) lines.push(model.codex.maxWindow !== void 0 && model.codex.maxWindow > model.codex.defaultWindow ? t("context.codexRange", {
+		default: tokens(model.codex.defaultWindow),
+		max: tokens(model.codex.maxWindow)
+	}) : t("context.codexFixed", { default: tokens(model.codex.defaultWindow) }));
+	else if (model.locked === "not-listed") lines.push(t("context.notListed"));
+	const plan = planOf(view, model, {
+		contextWindow: model.contextWindow,
+		...model.compaction
+	});
+	if (plan?.ok === true) lines.push(t("context.compactsAt", {
+		trigger: tokens(plan.trigger),
+		room: tokens(plan.outputRoom)
+	}));
+	return lines;
+}
+function initialForm(model) {
+	return {
+		window: String(model.contextWindow),
+		windowDefault: false,
+		thresholdRatio: model.compaction.thresholdRatio === void 0 ? "" : String(model.compaction.thresholdRatio),
+		headroomTokens: model.compaction.headroomTokens === void 0 ? "" : String(model.compaction.headroomTokens)
+	};
+}
+function integer(text) {
+	const value = Number(text.trim().replaceAll(",", "").replaceAll("_", ""));
+	return text.trim() !== "" && Number.isInteger(value) && value > 0 ? value : void 0;
+}
+/** The change an edit makes, checked as the Host checks it; fields left as they were are not sent. */
+function checkForm(view, model, form, t) {
+	let contextWindow = model.contextWindow;
+	let windowChange;
+	if (form.windowDefault) {
+		if (model.codex === void 0 && !model.windowSet) windowChange = void 0;
+		else {
+			windowChange = null;
+			contextWindow = model.codex?.defaultWindow ?? model.contextWindow;
+		}
+	} else {
+		const typed = integer(form.window);
+		if (typed === void 0) return {
+			ok: false,
+			error: t("context.error.window")
+		};
+		if (typed !== model.contextWindow) {
+			if (!canRaise(view, model)) return {
+				ok: false,
+				error: t("context.error.locked")
+			};
+			const max = model.codex.maxWindow ?? model.codex.defaultWindow;
+			if (typed > max) return {
+				ok: false,
+				error: t("context.error.tooLarge", { max: tokens(max) })
+			};
+			windowChange = typed;
+			contextWindow = typed;
+		}
+	}
+	const ratioText = form.thresholdRatio.trim();
+	const ratio = ratioText === "" ? void 0 : Number(ratioText);
+	if (ratio !== void 0 && !(ratio > 0 && ratio <= 1)) return {
+		ok: false,
+		error: t("context.error.ratio")
+	};
+	const headroomText = form.headroomTokens.trim();
+	const headroom = headroomText === "" ? void 0 : integer(headroomText);
+	if (headroomText !== "" && headroom === void 0) return {
+		ok: false,
+		error: t("context.error.headroom")
+	};
+	const same = (next, before) => next === before ? void 0 : next ?? null;
+	const change = {
+		model: model.id,
+		revision: view.revision,
+		...windowChange === void 0 ? {} : { contextWindow: windowChange }
+	};
+	if (view.compaction !== void 0) {
+		const ratioChange = same(ratio, model.compaction.thresholdRatio);
+		const headroomChange = same(headroom, model.compaction.headroomTokens);
+		if (ratioChange !== void 0) change.thresholdRatio = ratioChange;
+		if (headroomChange !== void 0) change.headroomTokens = headroomChange;
+		if (ratioChange !== void 0 || headroomChange !== void 0) change.stamp = view.compaction.stamp;
+	} else if (ratio !== void 0 || headroom !== void 0) return {
+		ok: false,
+		error: t("context.noCompaction")
+	};
+	if (view.compaction?.blocked !== void 0 && (change.thresholdRatio !== void 0 || change.headroomTokens !== void 0)) return {
+		ok: false,
+		error: t(view.compaction.blocked === "presets" ? "context.compactionPresets" : "context.compactionExpression")
+	};
+	const plan = planOf(view, model, {
+		contextWindow,
+		...ratio === void 0 ? {} : { thresholdRatio: ratio },
+		...headroom === void 0 ? {} : { headroomTokens: headroom }
+	});
+	if (plan !== void 0 && !plan.ok) return {
+		ok: false,
+		error: t(`context.error.${plan.reason}`)
+	};
+	return {
+		ok: true,
+		change,
+		...plan === void 0 ? {} : { plan },
+		contextWindow,
+		longContext: contextWindow > LONG_CONTEXT
+	};
+}
+/** Whether the change changes anything. */
+function changes$1(change) {
+	return change.contextWindow !== void 0 || change.thresholdRatio !== void 0 || change.headroomTokens !== void 0;
+}
+/** What a change's outcome does to the dialog: read the models again with a notice, or stay with an error. */
+function contextEffect(outcome, t) {
+	switch (outcome.status) {
+		case "applied":
+		case "unchanged": return {
+			kind: "reload",
+			notice: t(`context.outcome.${outcome.status}`),
+			tone: "hint"
+		};
+		case "stale": return {
+			kind: "reload",
+			notice: t("context.outcome.stale"),
+			tone: "warn"
+		};
+		case "partial": return {
+			kind: "reload",
+			notice: t("context.outcome.partial", { detail: outcome.detail }),
+			tone: "warn"
+		};
+		case "blocked":
+			if (outcome.reason === "compaction-expression") return {
+				kind: "error",
+				text: t("context.compactionExpression")
+			};
+			if (outcome.reason === "compaction-presets") return {
+				kind: "error",
+				text: t("context.compactionPresets")
+			};
+			return {
+				kind: "error",
+				text: t(`blocked.${outcome.reason}`)
+			};
+		case "rejected": return {
+			kind: "error",
+			text: t("outcome.rejected", { detail: outcome.detail })
+		};
+	}
 }
 
 // src/client/models/model.ts
@@ -1174,6 +1195,738 @@ function failureText(result, t) {
 /** Why a reset's Remote call failed, worded. */
 function resetFailureText(result, t) {
 	return "refused" in result ? t(`resetRefused.${result.refused}`) : t("resetFailed", { message: result.failed });
+}
+
+// \0dsh-css:src/client/models/ContextSection.module.css.mjs
+const tag$3 = "dsh-better-providers/models/ContextSection.module.css";
+if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$3}"]`) === null) {
+	const style = document.createElement("style");
+	style.dataset.plugin = "dsh-better-providers";
+	style.dataset.pluginCss = tag$3;
+	style.textContent = "._0MsRq_summary{min-width:0;color:var(--dsw-alias-label-secondary);flex:1 1 0}._0MsRq_window{color:var(--dsw-alias-label-secondary);font-family:var(--ds-font-family-code);font-size:12px}._0MsRq_edit{flex:none;margin-left:auto}._0MsRq_form{border-radius:var(--dsw-radius-md,6px);background:var(--dsw-alias-bg-module-primary,transparent);border:.5px solid var(--dsw-alias-border-l2);flex-direction:column;gap:10px;margin-top:6px;padding:10px 12px;display:flex}._0MsRq_field{flex-direction:column;gap:4px;min-width:0;display:flex}._0MsRq_fieldLabel{color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:18px}._0MsRq_presets{flex-wrap:wrap;align-items:center;gap:6px;display:flex}._0MsRq_input{width:140px}._0MsRq_buttons{justify-content:flex-end;gap:8px;display:flex}";
+	document.head.appendChild(style);
+}
+var ContextSection_module_css_default = {
+	"buttons": "_0MsRq_buttons",
+	"edit": "_0MsRq_edit",
+	"field": "_0MsRq_field",
+	"fieldLabel": "_0MsRq_fieldLabel",
+	"form": "_0MsRq_form",
+	"input": "_0MsRq_input",
+	"presets": "_0MsRq_presets",
+	"summary": "_0MsRq_summary",
+	"window": "_0MsRq_window"
+};
+
+// \0dsh-css:src/client/models/RefreshSection.module.css.mjs
+const tag$2 = "dsh-better-providers/models/RefreshSection.module.css";
+if (typeof document !== "undefined" && document.querySelector(`style[data-plugin-css="${tag$2}"]`) === null) {
+	const style = document.createElement("style");
+	style.dataset.plugin = "dsh-better-providers";
+	style.dataset.pluginCss = tag$2;
+	style.textContent = "._6jk5xq_panel{border-top:.5px solid var(--dsw-alias-border-l2);min-width:0;color:var(--dsw-alias-label-primary);flex-direction:column;gap:10px;padding-top:12px;font-size:13px;line-height:20px;display:flex}._6jk5xq_header{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;display:flex}._6jk5xq_actions{flex:none;gap:8px;display:flex}._6jk5xq_hint{color:var(--dsw-alias-label-secondary);margin:0}._6jk5xq_source{min-width:0;color:var(--dsw-alias-label-secondary);text-overflow:ellipsis;white-space:nowrap;flex:1 1 0;overflow:hidden}._6jk5xq_url{font-family:var(--ds-font-family-code);font-size:12px}._6jk5xq_warn{color:var(--dsw-alias-state-warn-primary);margin:0}._6jk5xq_error{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;margin:0}._6jk5xq_description{color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;margin:0;font-size:12px;line-height:18px}._6jk5xq_modal{width:min(520px,100%)}._6jk5xq_dialog{min-width:0;max-height:min(60vh,560px);color:var(--dsw-alias-label-primary);flex-direction:column;gap:12px;font-size:13px;line-height:20px;display:flex;overflow-y:auto}._6jk5xq_groups{border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-module-platform);flex-direction:column;gap:12px;min-width:0;padding:12px 14px;display:flex}._6jk5xq_group{flex-direction:column;gap:4px;min-width:0;display:flex}._6jk5xq_group+._6jk5xq_group{border-top:.5px solid var(--dsw-alias-border-l2);padding-top:12px}._6jk5xq_label{color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:500;line-height:18px}._6jk5xq_items{flex-direction:column;margin:0;padding:0;list-style:none;display:flex}._6jk5xq_item{flex-direction:column;gap:2px;min-width:0;padding:8px 0;display:flex}._6jk5xq_item+._6jk5xq_item{border-top:1px dashed var(--dsw-alias-border-l3)}._6jk5xq_itemLine{flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0;display:flex}._6jk5xq_itemName{font-weight:500}label._6jk5xq_itemLine{cursor:pointer}label._6jk5xq_itemLine:has(._6jk5xq_check:disabled){cursor:default}._6jk5xq_check{width:14px;height:14px;accent-color:var(--dsw-alias-brand-primary);cursor:inherit;flex:none;align-self:center;margin:0}._6jk5xq_check:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}._6jk5xq_check:disabled{opacity:.5}._6jk5xq_item[data-checkable]>._6jk5xq_description{padding-left:22px}._6jk5xq_itemId{color:var(--dsw-alias-label-tertiary);font-family:var(--ds-font-family-code);overflow-wrap:anywhere;font-size:12px}._6jk5xq_toggle{width:100%;height:20px;color:var(--dsw-alias-label-tertiary);cursor:pointer;background:0 0;border:0;border-radius:4px;flex:none;align-items:center;gap:8px;padding:0;display:flex}._6jk5xq_toggle:before,._6jk5xq_toggle:after{content:\"\";border-top:1px dashed var(--dsw-alias-border-l3);flex:1}._6jk5xq_toggle:hover,._6jk5xq_toggle:focus-visible{color:var(--dsw-alias-label-primary)}._6jk5xq_toggle:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}._6jk5xq_chevron{transition:transform .16s;display:inline-flex}._6jk5xq_toggle[aria-expanded=true] ._6jk5xq_chevron{transform:rotate(180deg)}@media (prefers-reduced-motion:reduce){._6jk5xq_chevron{transition:none}}@media (pointer:coarse){._6jk5xq_panel button{min-height:44px}}";
+	document.head.appendChild(style);
+}
+var RefreshSection_module_css_default = {
+	"actions": "_6jk5xq_actions",
+	"check": "_6jk5xq_check",
+	"chevron": "_6jk5xq_chevron",
+	"description": "_6jk5xq_description",
+	"dialog": "_6jk5xq_dialog",
+	"error": "_6jk5xq_error",
+	"group": "_6jk5xq_group",
+	"groups": "_6jk5xq_groups",
+	"header": "_6jk5xq_header",
+	"hint": "_6jk5xq_hint",
+	"item": "_6jk5xq_item",
+	"itemId": "_6jk5xq_itemId",
+	"itemLine": "_6jk5xq_itemLine",
+	"itemName": "_6jk5xq_itemName",
+	"items": "_6jk5xq_items",
+	"label": "_6jk5xq_label",
+	"modal": "_6jk5xq_modal",
+	"panel": "_6jk5xq_panel",
+	"source": "_6jk5xq_source",
+	"toggle": "_6jk5xq_toggle",
+	"url": "_6jk5xq_url",
+	"warn": "_6jk5xq_warn"
+};
+
+// src/client/models/ContextSection.tsx
+/**
+* The context row on the card of a route whose service says how large its
+* windows may be (Codex): a button that opens a dialog listing each model's
+* window beside what Codex allows and when dsh compacts on it, where one model at
+* a time is edited. What shows and what is sent is decided by context-model.ts;
+* this file lays it out.
+*/
+function ContextSection(props) {
+	const { provider, configured } = props;
+	if (provider.declared === true || !configured || !hasContextLimits(provider.provider)) return null;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Row, { ...props }, provider.provider);
+}
+function Row({ provider, remote, t }) {
+	const [open, setOpen] = (0, react.useState)(false);
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+		className: RefreshSection_module_css_default["panel"],
+		"aria-label": t("context.title"),
+		children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: RefreshSection_module_css_default["header"],
+			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				className: ContextSection_module_css_default["summary"],
+				children: t("context.summary")
+			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				className: RefreshSection_module_css_default["actions"],
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					variant: "outline",
+					size: "sm",
+					onClick: () => {
+						setOpen(true);
+					},
+					children: t("context.open")
+				})
+			})]
+		}), open && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ContextDialog, {
+			provider: provider.provider,
+			name: provider.displayName,
+			remote,
+			t,
+			onClose: () => {
+				setOpen(false);
+			}
+		})]
+	});
+}
+function ContextDialog({ provider, name, remote, t, onClose }) {
+	const [state, setState] = (0, react.useState)({ phase: "loading" });
+	const [round, setRound] = (0, react.useState)(0);
+	const [editing, setEditing] = (0, react.useState)();
+	const [note, setNote] = (0, react.useState)();
+	const [busy, setBusy] = (0, react.useState)(false);
+	(0, react.useEffect)(() => {
+		const controller = new AbortController();
+		settle(() => remote.context(provider, controller.signal)).then((result) => {
+			if (controller.signal.aborted) return;
+			setState(result.ok ? {
+				phase: "ready",
+				view: result.value
+			} : {
+				phase: "failed",
+				text: failureText(result, t)
+			});
+		});
+		return () => {
+			controller.abort();
+		};
+	}, [provider, round]);
+	const view = state.phase === "ready" ? state.view : void 0;
+	const save = (model, form) => {
+		if (view === void 0) return;
+		const checked = checkForm(view, model, form, t);
+		if (!checked.ok || !changes$1(checked.change)) return;
+		setBusy(true);
+		setNote(void 0);
+		settle(() => remote.setContext(provider, checked.change)).then((result) => {
+			setBusy(false);
+			if (!result.ok) {
+				setNote({
+					tone: "error",
+					text: failureText(result, t)
+				});
+				return;
+			}
+			const effect = contextEffect(result.value, t);
+			if (effect.kind === "error") {
+				setNote({
+					tone: "error",
+					text: effect.text
+				});
+				return;
+			}
+			setNote({
+				tone: effect.tone,
+				text: effect.notice
+			});
+			setEditing(void 0);
+			setRound((value) => value + 1);
+		});
+	};
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Modal, {
+		open: true,
+		className: RefreshSection_module_css_default["modal"],
+		title: t("context.dialogTitle", { provider: name }),
+		closeLabel: t("cancel"),
+		onClose,
+		footer: state.phase === "failed" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "outline",
+			onClick: onClose,
+			children: t("close")
+		}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "primary",
+			onClick: () => {
+				setState({ phase: "loading" });
+				setRound((value) => value + 1);
+			},
+			children: t("retry")
+		})] }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+			variant: "outline",
+			onClick: onClose,
+			children: t("close")
+		}),
+		children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: RefreshSection_module_css_default["dialog"],
+			children: [
+				state.phase === "loading" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default["hint"],
+					role: "status",
+					children: t("context.loading")
+				}),
+				state.phase === "failed" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default["error"],
+					role: "alert",
+					children: state.text
+				}),
+				note !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default[note.tone],
+					role: note.tone === "error" ? "alert" : "status",
+					children: note.text
+				}),
+				view !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [contextNotes(view, t).map((line) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default[line.tone],
+					children: line.text
+				}, line.text)), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					className: RefreshSection_module_css_default["groups"],
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+						className: RefreshSection_module_css_default["items"],
+						children: view.models.map((model) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+							className: RefreshSection_module_css_default["item"],
+							children: [
+								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+									className: RefreshSection_module_css_default["itemLine"],
+									children: [
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: RefreshSection_module_css_default["itemName"],
+											children: model.name
+										}),
+										model.name !== model.id && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: RefreshSection_module_css_default["itemId"],
+											children: model.id
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: ContextSection_module_css_default["window"],
+											children: tokens(model.contextWindow)
+										}),
+										model.codex !== void 0 && model.contextWindow !== model.codex.defaultWindow && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tag, { children: t("context.windowSet") }),
+										editing?.model !== model.id && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: ContextSection_module_css_default["edit"],
+											children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+												variant: "outline",
+												size: "sm",
+												disabled: busy || view.blocked !== void 0,
+												onClick: () => {
+													setNote(void 0);
+													setEditing({
+														model: model.id,
+														form: initialForm(model)
+													});
+												},
+												children: t("context.edit")
+											})
+										})
+									]
+								}),
+								modelSummary(view, model, t).map((line) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+									className: RefreshSection_module_css_default["description"],
+									children: line
+								}, line)),
+								editing?.model === model.id && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(EditForm, {
+									view,
+									model,
+									form: editing.form,
+									busy,
+									t,
+									onChange: (form) => {
+										setEditing({
+											model: model.id,
+											form
+										});
+									},
+									onCancel: () => {
+										setEditing(void 0);
+									},
+									onSave: () => {
+										save(model, editing.form);
+									}
+								})
+							]
+						}, model.id))
+					})
+				})] })
+			]
+		})
+	});
+}
+function EditForm({ view, model, form, busy, t, onChange, onCancel, onSave }) {
+	const raise = canRaise(view, model);
+	const checked = checkForm(view, model, form, t);
+	const max = model.codex?.maxWindow;
+	const fallback = model.codex?.defaultWindow;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		className: ContextSection_module_css_default["form"],
+		children: [
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: ContextSection_module_css_default["field"],
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: ContextSection_module_css_default["fieldLabel"],
+					children: t("context.window")
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: ContextSection_module_css_default["presets"],
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							variant: form.windowDefault ? "primary" : "outline",
+							size: "sm",
+							disabled: busy || fallback === void 0 && !model.windowSet,
+							onClick: () => {
+								onChange({
+									...form,
+									windowDefault: true,
+									window: String(fallback ?? model.contextWindow)
+								});
+							},
+							children: t("context.presetDefault", { value: fallback === void 0 ? "" : tokens(fallback) })
+						}),
+						raise && max !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							variant: !form.windowDefault && form.window === String(max) ? "primary" : "outline",
+							size: "sm",
+							disabled: busy,
+							onClick: () => {
+								onChange({
+									...form,
+									windowDefault: false,
+									window: String(max)
+								});
+							},
+							children: t("context.presetMax", { value: tokens(max) })
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
+							className: ContextSection_module_css_default["input"],
+							inputMode: "numeric",
+							"aria-label": t("context.custom"),
+							value: form.window,
+							disabled: busy || !raise,
+							onChange: (event) => {
+								onChange({
+									...form,
+									windowDefault: false,
+									window: event.currentTarget.value
+								});
+							}
+						})
+					]
+				})]
+			}),
+			view.compaction !== void 0 && view.compaction.blocked === void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+				className: ContextSection_module_css_default["field"],
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: ContextSection_module_css_default["fieldLabel"],
+						children: t("context.thresholdRatio")
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
+						className: ContextSection_module_css_default["input"],
+						inputMode: "decimal",
+						placeholder: String(view.compaction.thresholdRatio),
+						value: form.thresholdRatio,
+						disabled: busy,
+						onChange: (event) => {
+							onChange({
+								...form,
+								thresholdRatio: event.currentTarget.value
+							});
+						}
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RefreshSection_module_css_default["description"],
+						children: t("context.thresholdRatioHint", { value: view.compaction.thresholdRatio })
+					})
+				]
+			}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+				className: ContextSection_module_css_default["field"],
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: ContextSection_module_css_default["fieldLabel"],
+						children: t("context.headroomTokens")
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
+						className: ContextSection_module_css_default["input"],
+						inputMode: "numeric",
+						placeholder: String(view.compaction.headroomTokens),
+						value: form.headroomTokens,
+						disabled: busy,
+						onChange: (event) => {
+							onChange({
+								...form,
+								headroomTokens: event.currentTarget.value
+							});
+						}
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: RefreshSection_module_css_default["description"],
+						children: t("context.headroomTokensHint", { value: view.compaction.headroomTokens })
+					})
+				]
+			})] }),
+			checked.ok ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [checked.plan !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: RefreshSection_module_css_default["hint"],
+				role: "status",
+				children: t("context.plan", {
+					trigger: tokens(checked.plan.trigger),
+					percent: Math.round(checked.plan.trigger / checked.contextWindow * 100),
+					room: tokens(checked.plan.outputRoom)
+				})
+			}), checked.longContext && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: RefreshSection_module_css_default["warn"],
+				children: t("context.longContext")
+			})] }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				className: RefreshSection_module_css_default["error"],
+				role: "alert",
+				children: checked.error
+			}),
+			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: ContextSection_module_css_default["buttons"],
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					variant: "outline",
+					size: "sm",
+					disabled: busy,
+					onClick: onCancel,
+					children: t("cancel")
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					variant: "primary",
+					size: "sm",
+					disabled: busy || !checked.ok || !changes$1(checked.change),
+					onClick: onSave,
+					children: t("context.save")
+				})]
+			})
+		]
+	});
+}
+
+// src/client/models/locales.ts
+/** Copy of the models part: the row on provider cards, and the preview dialogs of its refresh and its reset. */
+const NS$2 = "better-providers-models";
+const zh$2 = {
+	title: "模型列表",
+	source: "模型来源：",
+	refresh: "刷新模型",
+	reset: "重置模型",
+	dialogTitle: "刷新 {provider} 的模型",
+	loading: "正在从 pi.dev 和 npm 拉取模型列表…",
+	resetDialogTitle: "重置 {provider} 的模型",
+	resetLoading: "正在对比内置模型列表…",
+	resetIntro: "重置会删除这个服务商设置里的模型列表，改用 dsh 自带的内置列表，之后跟着 dsh 的升级变化。",
+	resetCapability: "随列表写入的输出上限（defaultMaxTokens：{value}）会一起删除。",
+	resetBuiltIn: "这个服务商用的已经是内置模型列表，没有需要重置的。",
+	"group.added": "新增 {count}",
+	"group.removed": "已下架 {count}",
+	"group.skipped": "无法添加 {count}",
+	"group.unchanged": "未变化 {count}",
+	"group.restored": "恢复 {count}",
+	"group.dropped": "不再提供 {count}",
+	"group.replaced": "改用内置信息 {count}",
+	"hint.removed": "最新目录里已经没有这些模型，勾选的会保留在列表里。",
+	"hint.restored": "内置列表里有、现在的列表里没有的模型。",
+	"hint.dropped": "内置列表里没有这些模型。还需要的话，重置后再刷新模型。",
+	"hint.replaced": "这些模型在列表里带有自己的设置，重置后以内置目录的信息为准。",
+	inherited: "内置目录里已有，沿用目录里的全部信息",
+	"skip.api": "协议和这个服务商不同",
+	"skip.endpoint": "接口地址和这个服务商不同",
+	"skip.invalid": "目录数据不完整",
+	showUnchanged: "展开未变化的模型",
+	hideUnchanged: "收起未变化的模型",
+	upToDate: "模型列表和最新目录一致。",
+	sourceSeparator: "、",
+	"origin.pi.dev": "对比的是 pi.dev 上 {time} 发布的目录。",
+	"origin.pi.dev.undated": "对比的是 pi.dev 上的目录。",
+	"origin.npm": "对比的是 npm 上 @earendil-works/pi-ai {version} 的目录，{time} 生成。",
+	"origin.unavailable": "{sources} 这次没读到，没有和它比较。",
+	firstWrite: "这是当前 profile 第一次写入服务商设置：所有共享的服务商配置会一起复制进 profile，之后修改共享配置不再影响这个 profile。",
+	"blocked.expression": "这个服务商的设置用了 !!js 表达式，不能在这里写入，请直接改 cordis.patch.yml。",
+	"blocked.overridden": "llm-pi-ai 的设置被家目录的 cordis.patch.yml 或命令行参数覆盖，不能在这里写入。",
+	apply: "写入",
+	resetApply: "重置",
+	cancel: "取消",
+	close: "关闭",
+	retry: "重试",
+	"outcome.applied": "模型列表已更新。",
+	"outcome.reset": "已恢复内置模型列表。",
+	"outcome.unchanged": "没有需要写入的更改。",
+	"outcome.stale": "设置在预览后有改动，已重新对比。",
+	"outcome.rejected": "dsh 拒绝了新的设置：{detail}",
+	"refused.bad-provider": "这个服务商不在 pi-ai 内置目录里，无法刷新。",
+	"refused.unsupported": "这个服务商不在 pi-ai 内置目录里，无法刷新。",
+	"refused.pi-ai-mismatch": "插件和 dsh 加载的不是同一份 pi-ai，无法刷新。",
+	"refused.bad-choice": "勾选的模型和预览对不上，请重新打开。",
+	"refused.catalog-unreachable": "pi.dev 和 npm 都读不到目录，请稍后重试。",
+	"refused.catalog-unknown": "pi.dev 和 npm 上都没有这个服务商的目录。",
+	"refused.catalog-invalid": "pi.dev 和 npm 返回的目录都无法识别。",
+	"context.title": "上下文与压缩",
+	"context.summary": "按 Codex 允许的范围调整每个模型的上下文窗口，以及 dsh 什么时候压缩对话。",
+	"context.open": "调整",
+	"context.dialogTitle": "{provider} 的上下文与压缩",
+	"context.loading": "正在读取模型和 Codex 的上限…",
+	"context.limitsRead": "上限来自 Codex 给当前账号的模型列表（按 Codex CLI {version} 请求）。",
+	"context.signedOut": "没有登录 Codex 账号，读不到上限，只能恢复默认值。登录后可以调大窗口。",
+	"context.limitsFailed.auth-expired": "Codex 登录已过期，读不到上限。请重新登录。",
+	"context.limitsFailed.refresh-failed": "Codex 登录已失效，读不到上限。请重新登录。",
+	"context.limitsFailed.forbidden": "Codex 拒绝了这个账号读取模型列表，读不到上限。",
+	"context.limitsFailed.unreachable": "暂时连不上 Codex，读不到上限，请稍后重试。",
+	"context.limitsFailed.invalid": "Codex 返回的模型列表无法识别，读不到上限。",
+	"context.noCompaction": "当前 profile 没有运行 compaction-basic，只能调整上下文窗口。",
+	"context.compactionExpression": "compaction-basic 的配置里有 !!js 表达式，不能在这里写入压缩设置，请直接改 cordis.patch.yml。",
+	"context.compactionPresets": "dsh 在每个 agent 预设里各运行一份压缩插件，用的是默认设置，这里不能修改。下面的压缩点按默认设置估算。",
+	"context.window": "上下文窗口",
+	"context.windowSet": "已调整",
+	"context.codexRange": "Codex 默认 {default}，最多 {max}",
+	"context.codexFixed": "Codex 固定为 {default}",
+	"context.notListed": "Codex 没有给这个账号列出这个模型",
+	"context.compactsAt": "{trigger} 时压缩，届时留给输出 {room}",
+	"context.edit": "编辑",
+	"context.presetDefault": "默认 {value}",
+	"context.presetMax": "上限 {value}",
+	"context.custom": "自定义",
+	"context.thresholdRatio": "压缩比例",
+	"context.thresholdRatioHint": "窗口用到这个比例就压缩，留空跟随全局（{value}）",
+	"context.headroomTokens": "输出余量",
+	"context.headroomTokensHint": "压缩前至少给输出留这么多 token，留空跟随全局（{value}）",
+	"context.plan": "按这些设置，对话到 {trigger}（窗口的 {percent}%）时压缩，届时留给输出 {room}。",
+	"context.longContext": "输入超过 272k 后，整次请求按长上下文价计费，订阅额度可能消耗得更快。",
+	"context.save": "保存",
+	"context.error.window": "上下文窗口要填正整数。",
+	"context.error.locked": "读不到这个模型的上限，不能调整窗口，只能恢复默认值。",
+	"context.error.tooLarge": "上下文窗口不能超过 Codex 的上限 {max}。",
+	"context.error.ratio": "压缩比例要在 0 到 1 之间，并且大于保留比例。",
+	"context.error.headroom": "输出余量要填正整数。",
+	"context.error.no-room": "窗口放不下输出余量，压缩无法启动：调大窗口或调小输出余量。",
+	"context.error.retain": "保留的近期对话不小于压缩触发点，压缩无法进行：调大窗口或压缩比例。",
+	"context.outcome.applied": "已保存。",
+	"context.outcome.unchanged": "没有需要保存的更改。",
+	"context.outcome.stale": "设置在打开后有改动，已重新读取，请再确认一次。",
+	"context.outcome.partial": "上下文窗口已保存，但压缩设置没有写入：{detail}",
+	"refused.no-context-limits": "这个服务商没有上下文上限可读。",
+	"refused.unknown-model": "dsh 现在不提供这个模型，请重新打开。",
+	"refused.window-locked": "这个模型的窗口不能调整。",
+	"refused.window-too-large": "上下文窗口超过了 Codex 的上限。",
+	"refused.limits-unknown": "读不到 Codex 的上限，不能调整窗口。",
+	"refused.no-default": "读不到 Codex 的默认值，这个模型无法恢复默认。",
+	"refused.no-compaction": "当前 profile 没有运行 compaction-basic。",
+	"refused.compaction-no-room": "窗口放不下输出余量，压缩无法启动。",
+	"refused.compaction-ratio": "压缩比例要在 0 到 1 之间，并且大于保留比例。",
+	"refused.compaction-retain": "保留的近期对话不小于压缩触发点。",
+	failed: "刷新失败：{message}",
+	"resetRefused.bad-provider": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
+	"resetRefused.unsupported": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
+	"resetRefused.pi-ai-mismatch": "插件和 dsh 加载的不是同一份 pi-ai，无法重置。",
+	resetFailed: "重置失败：{message}"
+};
+const en$2 = {
+	title: "Model list",
+	source: "Source: ",
+	refresh: "Refresh models",
+	reset: "Reset models",
+	dialogTitle: "Refresh {provider} models",
+	loading: "Fetching the model list from pi.dev and npm…",
+	resetDialogTitle: "Reset {provider} models",
+	resetLoading: "Comparing with the built-in model list…",
+	resetIntro: "A reset removes the model list from this provider's settings and goes back to the built-in list dsh ships, which then changes as dsh is upgraded.",
+	resetCapability: "The output limit written with the list (defaultMaxTokens: {value}) is removed too.",
+	resetBuiltIn: "This provider already uses the built-in model list; there is nothing to reset.",
+	"group.added": "New {count}",
+	"group.removed": "Withdrawn {count}",
+	"group.skipped": "Cannot be added {count}",
+	"group.unchanged": "Unchanged {count}",
+	"group.restored": "Restored {count}",
+	"group.dropped": "No longer served {count}",
+	"group.replaced": "Back to built-in details {count}",
+	"hint.removed": "The newest catalog no longer lists these models; checked ones stay in the list.",
+	"hint.restored": "In the built-in list but not in the current one.",
+	"hint.dropped": "The built-in list does not have these models. To get them back, refresh models after the reset.",
+	"hint.replaced": "The list gives these models settings of their own; after the reset the built-in catalog describes them.",
+	inherited: "In the built-in catalog; keeps everything the catalog knows",
+	"skip.api": "Uses another protocol than this provider",
+	"skip.endpoint": "Uses another endpoint than this provider",
+	"skip.invalid": "Incomplete catalog data",
+	showUnchanged: "Show unchanged models",
+	hideUnchanged: "Hide unchanged models",
+	upToDate: "The model list matches the newest catalog.",
+	sourceSeparator: ", ",
+	"origin.pi.dev": "Compared with the catalog pi.dev published at {time}.",
+	"origin.pi.dev.undated": "Compared with pi.dev's catalog.",
+	"origin.npm": "Compared with the catalog of @earendil-works/pi-ai {version} on npm, generated at {time}.",
+	"origin.unavailable": "{sources} could not be read this time, so it was not compared.",
+	firstWrite: "This is the first provider setting this profile writes: every shared provider configuration is copied into the profile, and later changes to the shared configuration no longer reach it.",
+	"blocked.expression": "This provider's settings use a !!js expression and cannot be written here; edit cordis.patch.yml instead.",
+	"blocked.overridden": "The llm-pi-ai settings are overridden by the home cordis.patch.yml or a command-line option and cannot be written here.",
+	apply: "Write",
+	resetApply: "Reset",
+	cancel: "Cancel",
+	close: "Close",
+	retry: "Retry",
+	"outcome.applied": "The model list is updated.",
+	"outcome.reset": "The built-in model list is restored.",
+	"outcome.unchanged": "There is nothing to write.",
+	"outcome.stale": "The settings changed after the preview; compared again.",
+	"outcome.rejected": "dsh refused the new settings: {detail}",
+	"refused.bad-provider": "This provider is not in pi-ai's built-in catalog and cannot be refreshed.",
+	"refused.unsupported": "This provider is not in pi-ai's built-in catalog and cannot be refreshed.",
+	"refused.pi-ai-mismatch": "This plugin and dsh load different copies of pi-ai, so models cannot be refreshed.",
+	"refused.bad-choice": "The checked models do not match the preview; open it again.",
+	"refused.catalog-unreachable": "Neither pi.dev nor npm could be read; try again later.",
+	"refused.catalog-unknown": "Neither pi.dev nor npm has a catalog for this provider.",
+	"refused.catalog-invalid": "Neither pi.dev nor npm answered with a catalog that can be read.",
+	"context.title": "Context and compaction",
+	"context.summary": "Set each model's context window within what Codex allows, and when dsh compacts the conversation.",
+	"context.open": "Adjust",
+	"context.dialogTitle": "Context and compaction of {provider}",
+	"context.loading": "Reading the models and Codex's limits…",
+	"context.limitsRead": "Limits come from the model list Codex gives this account (asked as Codex CLI {version}).",
+	"context.signedOut": "No Codex account is signed in, so its limits cannot be read; windows can only go back to their defaults. Sign in to raise them.",
+	"context.limitsFailed.auth-expired": "The Codex sign-in has expired, so its limits cannot be read. Sign in again.",
+	"context.limitsFailed.refresh-failed": "The Codex sign-in is no longer valid, so its limits cannot be read. Sign in again.",
+	"context.limitsFailed.forbidden": "Codex refused this account's model list, so its limits cannot be read.",
+	"context.limitsFailed.unreachable": "Codex cannot be reached, so its limits cannot be read; try again later.",
+	"context.limitsFailed.invalid": "Codex answered with a model list that cannot be read, so its limits are unknown.",
+	"context.noCompaction": "This profile does not run compaction-basic; only context windows can be set.",
+	"context.compactionExpression": "compaction-basic's configuration uses a !!js expression, so compaction settings cannot be written here; edit cordis.patch.yml instead.",
+	"context.compactionPresets": "dsh runs a compaction plugin inside each agent preset, with its default settings, and they cannot be changed here. The compaction points below are estimated from those defaults.",
+	"context.window": "Context window",
+	"context.windowSet": "adjusted",
+	"context.codexRange": "Codex default {default}, up to {max}",
+	"context.codexFixed": "Codex fixes it at {default}",
+	"context.notListed": "Codex does not list this model for this account",
+	"context.compactsAt": "compacts at {trigger}, leaving {room} for output",
+	"context.edit": "Edit",
+	"context.presetDefault": "Default {value}",
+	"context.presetMax": "Maximum {value}",
+	"context.custom": "Custom",
+	"context.thresholdRatio": "Compaction ratio",
+	"context.thresholdRatioHint": "Compacts when this share of the window is used; empty follows the global setting ({value})",
+	"context.headroomTokens": "Output headroom",
+	"context.headroomTokensHint": "Tokens kept free for output before compacting; empty follows the global setting ({value})",
+	"context.plan": "With these settings the conversation compacts at {trigger} ({percent}% of the window), leaving {room} for output.",
+	"context.longContext": "Past 272k input tokens a whole request is billed at the long-context price, and subscription usage may run out faster.",
+	"context.save": "Save",
+	"context.error.window": "The context window must be a positive whole number.",
+	"context.error.locked": "This model's limits are unknown, so its window can only go back to the default.",
+	"context.error.tooLarge": "The context window cannot exceed Codex's maximum of {max}.",
+	"context.error.ratio": "The compaction ratio must be between 0 and 1, and above the retained share.",
+	"context.error.headroom": "The output headroom must be a positive whole number.",
+	"context.error.no-room": "The window leaves no room for the output headroom, so compaction cannot start: raise the window or lower the headroom.",
+	"context.error.retain": "The recent conversation kept verbatim is not below the compaction point: raise the window or the ratio.",
+	"context.outcome.applied": "Saved.",
+	"context.outcome.unchanged": "There is nothing to save.",
+	"context.outcome.stale": "The settings changed since they were opened; they were read again, so check once more.",
+	"context.outcome.partial": "The context window was saved, but the compaction settings were not: {detail}",
+	"refused.no-context-limits": "This provider has no context limits to read.",
+	"refused.unknown-model": "dsh no longer serves this model; open the dialog again.",
+	"refused.window-locked": "This model's window cannot be set.",
+	"refused.window-too-large": "The context window exceeds Codex's maximum.",
+	"refused.limits-unknown": "Codex's limits cannot be read, so the window cannot be set.",
+	"refused.no-default": "Codex's default cannot be read, so this model cannot go back to it.",
+	"refused.no-compaction": "This profile does not run compaction-basic.",
+	"refused.compaction-no-room": "The window leaves no room for the output headroom, so compaction cannot start.",
+	"refused.compaction-ratio": "The compaction ratio must be between 0 and 1, and above the retained share.",
+	"refused.compaction-retain": "The recent conversation kept verbatim is not below the compaction point.",
+	failed: "Refresh failed: {message}",
+	"resetRefused.bad-provider": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
+	"resetRefused.unsupported": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
+	"resetRefused.pi-ai-mismatch": "This plugin and dsh load different copies of pi-ai, so models cannot be reset.",
+	resetFailed: "Reset failed: {message}"
+};
+
+// src/client/models/Groups.tsx
+/** The groups of models a preview dialog lists, shared by the refresh and the reset dialogs. */
+/** The groups in a tinted panel: a solid line between groups, a dashed one between models. */
+function Groups({ groups, disabled = false, onCheck }) {
+	if (groups.length === 0) return null;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+		className: RefreshSection_module_css_default["groups"],
+		children: groups.map((group) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: RefreshSection_module_css_default["group"],
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: RefreshSection_module_css_default["label"],
+					children: group.heading
+				}),
+				group.hint !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: RefreshSection_module_css_default["description"],
+					children: group.hint
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
+					className: RefreshSection_module_css_default["items"],
+					children: group.items.map((item) => {
+						const kind = group.kind;
+						const text = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: RefreshSection_module_css_default["itemName"],
+							children: item.name
+						}), item.name !== item.id && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+							className: RefreshSection_module_css_default["itemId"],
+							children: item.id
+						})] });
+						const checkable = item.checked !== void 0 && (kind === "added" || kind === "removed");
+						return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
+							className: RefreshSection_module_css_default["item"],
+							"data-checkable": checkable || void 0,
+							children: [checkable ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+								className: RefreshSection_module_css_default["itemLine"],
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+									type: "checkbox",
+									className: RefreshSection_module_css_default["check"],
+									checked: item.checked,
+									disabled,
+									onChange: (event) => {
+										onCheck?.(kind, item.id, event.target.checked);
+									}
+								}), text]
+							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: RefreshSection_module_css_default["itemLine"],
+								children: text
+							}), item.details.map((detail) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: RefreshSection_module_css_default["description"],
+								children: detail
+							}, detail))]
+						}, item.id);
+					})
+				})
+			]
+		}, group.kind))
+	});
+}
+/** A dashed divider with a chevron in its middle; the chevron turns over when the folded groups open. */
+function Folded({ children, showLabel, hideLabel }) {
+	const [open, setOpen] = (0, react.useState)(false);
+	const id = (0, react.useId)();
+	const label = open ? hideLabel : showLabel;
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+		type: "button",
+		className: RefreshSection_module_css_default["toggle"],
+		"aria-expanded": open,
+		"aria-controls": id,
+		"aria-label": label,
+		title: label,
+		onClick: () => {
+			setOpen((value) => !value);
+		},
+		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			className: RefreshSection_module_css_default["chevron"],
+			"aria-hidden": "true",
+			children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, { size: 14 })
+		})
+	}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+		id,
+		hidden: !open,
+		children: open && children
+	})] });
 }
 
 // src/client/models/ResetDialog.tsx
@@ -1518,16 +2271,27 @@ function registerModelsLocale(ctx) {
 		en: en$2
 	}), `${NS$2}: dictionaries`);
 }
-/** Add the refresh row to the pi-ai cards, after sign-in and usage; returns the disposer. */
+/** Add the refresh row to the pi-ai cards, after sign-in and usage, and the context row after it; returns the disposer. */
 function registerModels(ctx) {
 	const remote = ctx.remote.betterProvidersModels;
-	return ctx.slots.inject(CARD_SLOT, () => ctx.slots.register({
+	const refresh = ctx.slots.inject(CARD_SLOT, () => ctx.slots.register({
 		name: CARD_SLOT,
 		id: ROW.models,
 		order: 20,
 		locale: NS$2,
 		inject: () => ({ remote })
 	}, RefreshSection));
+	const context = ctx.slots.inject(CARD_SLOT, () => ctx.slots.register({
+		name: CARD_SLOT,
+		id: `${ROW.models}-context`,
+		order: 25,
+		locale: NS$2,
+		inject: () => ({ remote })
+	}, ContextSection));
+	return () => {
+		context();
+		refresh();
+	};
 }
 
 // src/client/oauth/locales.ts

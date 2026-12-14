@@ -67,7 +67,7 @@ export interface InstalledRoute {
   api?: string
   /** The route's endpoint, which a model the catalog does not describe is sent to. */
   baseUrl?: string
-  models: ReadonlyMap<string, { name: string }>
+  models: ReadonlyMap<string, { name: string; contextWindow?: number }>
 }
 
 /** The pi-ai catalog dsh serves. */
@@ -88,10 +88,10 @@ export interface RouteState {
   blocked?: WriteBlock
 }
 
-/** Fields of a route's profile a refresh or a reset writes; null removes one. */
+/** Fields of a route's profile a refresh, a reset or a context change writes; null removes one. */
 export interface RouteFields {
   models?: PiAiModelProfile[] | null
-  modelOverrides?: null
+  modelOverrides?: Record<string, PiAiModelOverride> | null
   defaultMaxTokens?: number | null
 }
 
