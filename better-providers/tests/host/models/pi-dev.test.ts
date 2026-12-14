@@ -44,6 +44,12 @@ describe('pi.dev catalog', () => {
     })
   })
 
+  it('says when pi.dev published the catalog, if it does', async () => {
+    const dated = new Response(body('xai'), { headers: { 'content-type': 'application/json', 'last-modified': 'Sun, 13 Dec 2026 14:14:36 GMT' } })
+    expect((await serve(dated).catalog.models('xai', signal)).origin).toEqual({ source: 'pi.dev', generatedAt: Date.parse('2026-12-13T14:14:36Z') })
+    expect((await serve(json(body('xai'))).catalog.models('xai', signal)).origin).toEqual({ source: 'pi.dev' })
+  })
+
   it('reads every published route', async () => {
     for (const [route, count] of [['kimi-coding', 6], ['xai', 4]] as const) {
       const { models, invalid } = await serve(json(body(route))).catalog.models(route, signal)

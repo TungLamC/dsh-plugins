@@ -11,6 +11,7 @@ const t = ((key: string, params?: Record<string, unknown>) => params === undefin
 const preview: CatalogPreview = {
   id: 'p',
   provider: 'openai-codex',
+  origin: { source: 'pi.dev' },
   added: [
     { id: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', inherited: false },
     { id: 'gpt-6-luna', name: 'GPT-6 Luna', inherited: true },
@@ -39,7 +40,7 @@ describe('toggle', () => {
 describe('describePreview', () => {
   it('lists the groups in order, unchanged ones folded, and warns that the first write copies the shared providers', () => {
     expect(describePreview(preview, defaultChoice(preview), t)).toEqual({
-      notes: [{ tone: 'warn', text: 'firstWrite' }],
+      notes: [{ tone: 'warn', text: 'firstWrite' }, { tone: 'hint', text: 'origin.pi.dev.undated' }],
       groups: [
         {
           kind: 'added',
@@ -76,7 +77,7 @@ describe('describePreview', () => {
   it('says the route is up to date when the newest catalog changes nothing, without the first-write warning', () => {
     const same: CatalogPreview = { ...preview, added: [], removed: [], skipped: [] }
     const shown = describePreview(same, defaultChoice(same), t)
-    expect(shown.notes).toEqual([{ tone: 'hint', text: 'upToDate' }])
+    expect(shown.notes).toEqual([{ tone: 'hint', text: 'upToDate' }, { tone: 'hint', text: 'origin.pi.dev.undated' }])
     expect(shown.groups.map(group => group.kind)).toEqual(['unchanged'])
     expect(shown.offersChange).toBe(false)
     expect(shown.canApply).toBe(false)
@@ -84,9 +85,23 @@ describe('describePreview', () => {
 
   it('says why a route cannot be written, and does not offer to', () => {
     const blocked = describePreview({ ...preview, blocked: 'expression' }, defaultChoice(preview), t)
-    expect(blocked.notes).toEqual([{ tone: 'error', text: 'blocked.expression' }])
+    expect(blocked.notes).toEqual([{ tone: 'error', text: 'blocked.expression' }, { tone: 'hint', text: 'origin.pi.dev.undated' }])
     expect(blocked.canWrite).toBe(false)
     expect(blocked.canApply).toBe(false)
+  })
+
+  it('says which catalog it compared with, and which source could not be read', () => {
+    const at = (epochMs: number): string => `@${epochMs}`
+    const notes = (origin: CatalogPreview['origin']): string[] => describePreview({ ...preview, origin }, defaultChoice(preview), t, at).notes.slice(1).map(note => note.text)
+    expect(notes({ source: 'pi.dev', generatedAt: 5 })).toEqual(['origin.pi.dev {"time":"@5"}'])
+    expect(notes({ source: 'npm', version: '1.10.0', generatedAt: 7, unavailable: ['pi.dev'] })).toEqual([
+      'origin.npm {"version":"1.10.0","time":"@7"}',
+      'origin.unavailable {"sources":"pi.dev"}',
+    ])
+    expect(notes({ source: 'pi.dev', generatedAt: 5, unavailable: ['npm'] })).toEqual([
+      'origin.pi.dev {"time":"@5"}',
+      'origin.unavailable {"sources":"npm @earendil-works/pi-ai"}',
+    ])
   })
 })
 

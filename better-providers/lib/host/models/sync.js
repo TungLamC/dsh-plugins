@@ -160,7 +160,7 @@ export function createCatalogSync(deps) {
                 ...state.profile === undefined ? {} : { profile: structuredClone(state.profile) },
             });
             return {
-                id, provider, added, removed, unchanged, skipped, firstWrite: state.firstWrite,
+                id, provider, origin: catalog.origin, added, removed, unchanged, skipped, firstWrite: state.firstWrite,
                 ...state.blocked === undefined ? {} : { blocked: state.blocked },
             };
         },

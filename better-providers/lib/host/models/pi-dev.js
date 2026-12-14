@@ -1,66 +1,20 @@
 /**
  * The newest pi-ai catalog as pi.dev publishes it: `GET /api/models/providers/<id>`
- * answers the route's models keyed by id, each a pi-ai `Model`. Entries are read
- * leniently: one that lacks what a refresh needs is reported as invalid rather
- * than failing the whole catalog, and models of other kinds (image, classifier)
- * are left out.
+ * answers the route's models keyed by id, each a pi-ai `Model`, and its
+ * `Last-Modified` says when that catalog was published. pi.dev publishes a catalog
+ * generated from pi's main branch on weekday business hours in Vienna, or when a
+ * maintainer publishes one by hand.
  */
-import { CATALOG_SOURCE } from "../../shared/models.wire.js";
+import { CATALOG_SOURCES } from "../../shared/models.wire.js";
+import { isRecord, readEntries } from "./entries.js";
 import { CatalogFailure } from "./sync.js";
-const BASE = `https://${CATALOG_SOURCE}`;
 const TIMEOUT_MS = 30_000;
-const LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-const MODALITIES = new Set(['text', 'image']);
-function isRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-function text(value) {
-    return typeof value === 'string' && value !== '' ? value : undefined;
-}
-function size(value) {
-    return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
-}
-function levelMap(value) {
-    if (value === undefined)
-        return undefined;
-    if (!isRecord(value))
-        return null;
-    const map = {};
-    for (const [level, mapped] of Object.entries(value)) {
-        if (!LEVELS.has(level) || (mapped !== null && text(mapped) === undefined))
-            return null;
-        map[level] = mapped;
-    }
-    return map;
-}
-/** One catalog entry as a model, or undefined when it lacks what a refresh needs. */
-function modelOf(id, raw) {
-    const name = text(raw['name']);
-    const api = text(raw['api']);
-    const baseUrl = text(raw['baseUrl']);
-    const contextWindow = size(raw['contextWindow']);
-    const maxTokens = size(raw['maxTokens']);
-    const input = Array.isArray(raw['input']) && raw['input'].length > 0 && raw['input'].every(item => typeof item === 'string' && MODALITIES.has(item))
-        ? raw['input']
-        : undefined;
-    const thinkingLevelMap = levelMap(raw['thinkingLevelMap']);
-    if (raw['id'] !== id || name === undefined || api === undefined || baseUrl === undefined || contextWindow === undefined
-        || maxTokens === undefined || input === undefined || typeof raw['reasoning'] !== 'boolean' || thinkingLevelMap === null)
-        return undefined;
-    if (raw['compat'] !== undefined && !isRecord(raw['compat']))
-        return undefined;
-    return {
-        id, name, api, baseUrl, reasoning: raw['reasoning'], input, contextWindow, maxTokens,
-        ...thinkingLevelMap === undefined ? {} : { thinkingLevelMap },
-        ...raw['compat'] === undefined ? {} : { compat: raw['compat'] },
-    };
-}
 export function piDevCatalog(fetch) {
     return {
         async models(provider, signal) {
             let response;
             try {
-                response = await fetch(`${BASE}/${encodeURIComponent(provider)}`, {
+                response = await fetch(CATALOG_SOURCES['pi.dev'].url(provider), {
                     redirect: 'error',
                     headers: { accept: 'application/json' },
                     signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
@@ -82,24 +36,11 @@ export function piDevCatalog(fetch) {
             }
             if (!isRecord(body))
                 throw new CatalogFailure('invalid');
-            const models = [];
-            const invalid = [];
-            for (const [id, raw] of Object.entries(body)) {
-                if (!isRecord(raw)) {
-                    invalid.push({ id });
-                    continue;
-                }
-                if (raw['type'] !== undefined && raw['type'] !== 'chat')
-                    continue;
-                const model = modelOf(id, raw);
-                if (model !== undefined) {
-                    models.push(model);
-                    continue;
-                }
-                const name = text(raw['name']);
-                invalid.push({ id, ...name === undefined ? {} : { name } });
-            }
-            return { models, invalid };
+            const published = Date.parse(response.headers.get('last-modified') ?? '');
+            return {
+                ...readEntries(Object.entries(body)),
+                origin: { source: 'pi.dev', ...Number.isNaN(published) ? {} : { generatedAt: published } },
+            };
         },
     };
 }

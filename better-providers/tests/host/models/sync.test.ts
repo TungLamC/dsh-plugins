@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
-import type { CatalogPreview } from '../../../src/shared/models.wire.ts'
+import type { CatalogOrigin, CatalogPreview } from '../../../src/shared/models.wire.ts'
 import { Refusal } from '../../../src/host/kit/refusal.ts'
 import {
   CatalogFailure, createCatalogSync, WriteFailure,
-  type CatalogModel, type InstalledCatalog, type RemoteCatalog, type RouteFields, type RouteSettings, type RouteState,
+  type CatalogModel, type InstalledCatalog, type RemoteCatalog, type RemoteModels, type RouteFields, type RouteSettings, type RouteState,
 } from '../../../src/host/models/sync.ts'
 
 const API = 'openai-completions'
@@ -28,14 +28,16 @@ const NEWEST = {
   invalid: [{ id: 'g', name: 'Model g' }],
 }
 
-function remote(answer: Awaited<ReturnType<RemoteCatalog['models']>> | Error = NEWEST): RemoteCatalog & { calls: string[] } {
+const ORIGIN: CatalogOrigin = { source: 'npm', version: '1.10.0', generatedAt: 1_765_490_730_887 }
+
+function remote(answer: RemoteModels | Error = NEWEST): RemoteCatalog & { calls: string[] } {
   const calls: string[] = []
   return {
     calls,
     async models(provider) {
       calls.push(provider)
       if (answer instanceof Error) throw answer
-      return structuredClone(answer)
+      return { ...structuredClone(answer), origin: ORIGIN }
     },
   }
 }
@@ -100,6 +102,7 @@ describe('preview', () => {
     expect(preview).toEqual({
       id: '00000000-0000-4000-8000-000000000001',
       provider: 'r',
+      origin: ORIGIN,
       added: [{ id: 'd', name: 'Model d', inherited: false }],
       removed: [{ id: 'a', name: 'Installed a' }],
       unchanged: [{ id: 'b', name: 'Model b' }, { id: 'c', name: 'Model c' }],

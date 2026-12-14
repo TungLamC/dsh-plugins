@@ -125,10 +125,20 @@ const MAIN_REMOTE = defineRemote(MODULE.main, SERVICE.main, { watchParts: {
 /**
 * The models row's Remote contract: refresh a built-in pi-ai route's model list
 * from the newest pi-ai catalog, or reset it to the list dsh ships. A preview lists
-* what changes; applying it writes the route's settings.
+* what changes and which catalog it was made from; applying it writes the route's
+* settings.
 */
-/** Where a route's models are read from: `https://<source>/<route>` answers pi-ai's newest catalog of it. */
-const CATALOG_SOURCE = "pi.dev/api/models/providers";
+/** Where each source is read, as shown on the card; `url` opens it in a browser. */
+const CATALOG_SOURCES = {
+	"pi.dev": {
+		label: "pi.dev",
+		url: (route) => `https://pi.dev/api/models/providers/${encodeURIComponent(route)}`
+	},
+	npm: {
+		label: "npm @earendil-works/pi-ai",
+		url: () => "https://www.npmjs.com/package/@earendil-works/pi-ai"
+	}
+};
 const ids = zod.z.array(modelId).max(1e3);
 const MODELS_REMOTE = defineRemote(MODULE.models, SERVICE.models, {
 	preview: {
@@ -738,7 +748,7 @@ const zh$2 = {
 	refresh: "刷新模型",
 	reset: "重置模型",
 	dialogTitle: "刷新 {provider} 的模型",
-	loading: "正在从 pi.dev 拉取模型列表…",
+	loading: "正在从 pi.dev 和 npm 拉取模型列表…",
 	resetDialogTitle: "重置 {provider} 的模型",
 	resetLoading: "正在对比内置模型列表…",
 	resetIntro: "重置会删除这个服务商设置里的模型列表，改用 dsh 自带的内置列表，之后跟着 dsh 的升级变化。",
@@ -751,7 +761,7 @@ const zh$2 = {
 	"group.restored": "恢复 {count}",
 	"group.dropped": "不再提供 {count}",
 	"group.replaced": "改用内置信息 {count}",
-	"hint.removed": "pi.dev 上已经没有这些模型，勾选的会保留在列表里。",
+	"hint.removed": "最新目录里已经没有这些模型，勾选的会保留在列表里。",
 	"hint.restored": "内置列表里有、现在的列表里没有的模型。",
 	"hint.dropped": "内置列表里没有这些模型。还需要的话，重置后再刷新模型。",
 	"hint.replaced": "这些模型在列表里带有自己的设置，重置后以内置目录的信息为准。",
@@ -761,7 +771,12 @@ const zh$2 = {
 	"skip.invalid": "目录数据不完整",
 	showUnchanged: "展开未变化的模型",
 	hideUnchanged: "收起未变化的模型",
-	upToDate: "模型列表和 pi.dev 上的一致。",
+	upToDate: "模型列表和最新目录一致。",
+	sourceSeparator: "、",
+	"origin.pi.dev": "对比的是 pi.dev 上 {time} 发布的目录。",
+	"origin.pi.dev.undated": "对比的是 pi.dev 上的目录。",
+	"origin.npm": "对比的是 npm 上 @earendil-works/pi-ai {version} 的目录，{time} 生成。",
+	"origin.unavailable": "{sources} 这次没读到，没有和它比较。",
 	firstWrite: "这是当前 profile 第一次写入服务商设置：所有共享的服务商配置会一起复制进 profile，之后修改共享配置不再影响这个 profile。",
 	"blocked.expression": "这个服务商的设置用了 !!js 表达式，不能在这里写入，请直接改 cordis.patch.yml。",
 	"blocked.overridden": "llm-pi-ai 的设置被家目录的 cordis.patch.yml 或命令行参数覆盖，不能在这里写入。",
@@ -779,9 +794,9 @@ const zh$2 = {
 	"refused.unsupported": "这个服务商不在 pi-ai 内置目录里，无法刷新。",
 	"refused.pi-ai-mismatch": "插件和 dsh 加载的不是同一份 pi-ai，无法刷新。",
 	"refused.bad-choice": "勾选的模型和预览对不上，请重新打开。",
-	"refused.catalog-unreachable": "无法连接 pi.dev，请稍后重试。",
-	"refused.catalog-unknown": "pi.dev 上没有这个服务商的目录。",
-	"refused.catalog-invalid": "pi.dev 返回的目录无法识别。",
+	"refused.catalog-unreachable": "pi.dev 和 npm 都读不到目录，请稍后重试。",
+	"refused.catalog-unknown": "pi.dev 和 npm 上都没有这个服务商的目录。",
+	"refused.catalog-invalid": "pi.dev 和 npm 返回的目录都无法识别。",
 	failed: "刷新失败：{message}",
 	"resetRefused.bad-provider": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
 	"resetRefused.unsupported": "这个服务商不在 pi-ai 内置目录里，没有内置列表可以恢复。",
@@ -794,7 +809,7 @@ const en$2 = {
 	refresh: "Refresh models",
 	reset: "Reset models",
 	dialogTitle: "Refresh {provider} models",
-	loading: "Fetching the model list from pi.dev…",
+	loading: "Fetching the model list from pi.dev and npm…",
 	resetDialogTitle: "Reset {provider} models",
 	resetLoading: "Comparing with the built-in model list…",
 	resetIntro: "A reset removes the model list from this provider's settings and goes back to the built-in list dsh ships, which then changes as dsh is upgraded.",
@@ -807,7 +822,7 @@ const en$2 = {
 	"group.restored": "Restored {count}",
 	"group.dropped": "No longer served {count}",
 	"group.replaced": "Back to built-in details {count}",
-	"hint.removed": "pi.dev no longer lists these models; checked ones stay in the list.",
+	"hint.removed": "The newest catalog no longer lists these models; checked ones stay in the list.",
 	"hint.restored": "In the built-in list but not in the current one.",
 	"hint.dropped": "The built-in list does not have these models. To get them back, refresh models after the reset.",
 	"hint.replaced": "The list gives these models settings of their own; after the reset the built-in catalog describes them.",
@@ -817,7 +832,12 @@ const en$2 = {
 	"skip.invalid": "Incomplete catalog data",
 	showUnchanged: "Show unchanged models",
 	hideUnchanged: "Hide unchanged models",
-	upToDate: "The model list matches pi.dev.",
+	upToDate: "The model list matches the newest catalog.",
+	sourceSeparator: ", ",
+	"origin.pi.dev": "Compared with the catalog pi.dev published at {time}.",
+	"origin.pi.dev.undated": "Compared with pi.dev's catalog.",
+	"origin.npm": "Compared with the catalog of @earendil-works/pi-ai {version} on npm, generated at {time}.",
+	"origin.unavailable": "{sources} could not be read this time, so it was not compared.",
 	firstWrite: "This is the first provider setting this profile writes: every shared provider configuration is copied into the profile, and later changes to the shared configuration no longer reach it.",
 	"blocked.expression": "This provider's settings use a !!js expression and cannot be written here; edit cordis.patch.yml instead.",
 	"blocked.overridden": "The llm-pi-ai settings are overridden by the home cordis.patch.yml or a command-line option and cannot be written here.",
@@ -835,9 +855,9 @@ const en$2 = {
 	"refused.unsupported": "This provider is not in pi-ai's built-in catalog and cannot be refreshed.",
 	"refused.pi-ai-mismatch": "This plugin and dsh load different copies of pi-ai, so models cannot be refreshed.",
 	"refused.bad-choice": "The checked models do not match the preview; open it again.",
-	"refused.catalog-unreachable": "pi.dev cannot be reached; try again later.",
-	"refused.catalog-unknown": "pi.dev has no catalog for this provider.",
-	"refused.catalog-invalid": "pi.dev answered with a catalog that cannot be read.",
+	"refused.catalog-unreachable": "Neither pi.dev nor npm could be read; try again later.",
+	"refused.catalog-unknown": "Neither pi.dev nor npm has a catalog for this provider.",
+	"refused.catalog-invalid": "Neither pi.dev nor npm answered with a catalog that can be read.",
 	failed: "Refresh failed: {message}",
 	"resetRefused.bad-provider": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
 	"resetRefused.unsupported": "This provider is not in pi-ai's built-in catalog, so there is no built-in list to restore.",
@@ -987,7 +1007,26 @@ function toggle(preview, choice, group, id, on) {
 function changes(preview, choice) {
 	return choice.add.length > 0 || preview.removed.some((model) => !choice.keep.includes(model.id));
 }
-function describePreview(preview, choice, t) {
+/** Which catalog a preview was made from, and the sources it could not be compared with. */
+function originNotes(origin, t, formatTime) {
+	const time = origin.generatedAt === void 0 ? void 0 : formatTime(origin.generatedAt);
+	const notes = [{
+		tone: "hint",
+		text: origin.source === "npm" ? t("origin.npm", {
+			version: origin.version ?? "?",
+			time: time ?? "?"
+		}) : time === void 0 ? t("origin.pi.dev.undated") : t("origin.pi.dev", { time })
+	}];
+	if (origin.unavailable !== void 0 && origin.unavailable.length > 0) notes.push({
+		tone: "hint",
+		text: t("origin.unavailable", { sources: origin.unavailable.map((source) => CATALOG_SOURCES[source].label).join(t("sourceSeparator")) })
+	});
+	return notes;
+}
+/**
+* @param formatTime - how the catalog's time is shown; the browser's locale by default.
+*/
+function describePreview(preview, choice, t, formatTime = (epochMs) => new Date(epochMs).toLocaleString()) {
 	const notes = [];
 	const offersChange = preview.added.length > 0 || preview.removed.length > 0;
 	if (preview.blocked !== void 0) notes.push({
@@ -1002,6 +1041,7 @@ function describePreview(preview, choice, t) {
 		tone: "hint",
 		text: t("upToDate")
 	});
+	notes.push(...originNotes(preview.origin, t, formatTime));
 	const groups = [];
 	const add = (kind, items, hint) => {
 		if (items.length === 0) return;
@@ -1264,7 +1304,7 @@ function ResetDialog({ provider, name, remote, t, onClose }) {
 /**
 * The models row on a built-in pi-ai provider card: where the models are read
 * from, a button that opens a dialog comparing the route with pi-ai's newest
-* catalog there, and one that opens the dialog resetting the route to the built-in
+* catalog of those sources, and one that opens the dialog resetting the route to the built-in
 * list (ResetDialog.tsx). In the refresh dialog the new models are checked to add
 * and the withdrawn ones to keep; writing applies the choice. What shows when is
 * decided by `describePreview`; this file lays it out.
@@ -1281,7 +1321,7 @@ function Section$2({ provider, remote, t }) {
 		setOpen(void 0);
 		setNotice(next);
 	};
-	const source = `${CATALOG_SOURCE}/${provider.provider}`;
+	const sources = Object.keys(CATALOG_SOURCES);
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
 		className: RefreshSection_module_css_default["panel"],
 		"aria-label": t("title"),
@@ -1290,11 +1330,11 @@ function Section$2({ provider, remote, t }) {
 				className: RefreshSection_module_css_default["header"],
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 					className: RefreshSection_module_css_default["source"],
-					title: `https://${source}`,
-					children: [t("source"), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
+					children: [t("source"), sources.map((source, index) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react.Fragment, { children: [index > 0 && t("sourceSeparator"), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("code", {
 						className: RefreshSection_module_css_default["url"],
-						children: source
-					})]
+						title: CATALOG_SOURCES[source].url(provider.provider),
+						children: CATALOG_SOURCES[source].label
+					})] }, source))]
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 					className: RefreshSection_module_css_default["actions"],
 					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {

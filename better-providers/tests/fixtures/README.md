@@ -12,6 +12,13 @@ account is synthetic: no token, account id, e-mail or real usage figure.
   scenarios against the installed catalog cut back to what a pi-ai older than
   the snapshot shipped.
 
+- `npm/openai-codex.json`: `dist/providers/data/openai-codex.json` of
+  `@earendil-works/pi-ai` 1.10.0, verbatim: the first release with `gpt-6.3-astra`.
+  `npm/manifest.json` is that release's `dist/providers/data/.manifest.json` cut
+  down to this one file's hash, and `npm/latest.json` the registry's `latest`
+  answer cut down to its name and version. The tests serve them as jsDelivr and
+  the registry would.
+
 - `codex/usage.json`, `codex/reset-credits.json`: the shape of
   `chatgpt.com/backend-api/wham/usage` and `…/rate-limit-reset-credits` as observed
   for a ChatGPT Pro sign-in (October 2026), with made-up values.

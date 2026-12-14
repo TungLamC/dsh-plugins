@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto'
 import type { PiAiModelOverride, PiAiModelProfile, PiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 import type {
-  AddedModel, ApplyOutcome, CatalogChoice, CatalogPreview, PreviewModel, SkippedModel, WriteBlock,
+  AddedModel, ApplyOutcome, CatalogChoice, CatalogOrigin, CatalogPreview, PreviewModel, SkippedModel, WriteBlock,
 } from '../../shared/models.wire.ts'
 import { Refusal } from '../kit/refusal.ts'
 import { toModelEntry } from './entry.ts'
@@ -46,13 +46,19 @@ export class CatalogFailure extends Error {
   }
 }
 
+/** A route's chat models of one catalog in catalog order, and the entries too malformed to use. */
+export interface RemoteModels {
+  models: CatalogModel[]
+  invalid: { id: string; name?: string }[]
+}
+
 /** The newest pi-ai catalog. */
 export interface RemoteCatalog {
   /**
-   * The route's chat models in catalog order, and the entries too malformed to use.
+   * The route's models, and which catalog they were read from.
    * @throws {CatalogFailure} when the catalog cannot be read.
    */
-  models(provider: string, signal: AbortSignal): Promise<{ models: CatalogModel[]; invalid: { id: string; name?: string }[] }>
+  models(provider: string, signal: AbortSignal): Promise<RemoteModels & { origin: CatalogOrigin }>
 }
 
 /** What the installed pi-ai catalog says of one route. */
@@ -270,7 +276,7 @@ export function createCatalogSync(deps: SyncDependencies): CatalogSync {
         ...state.profile === undefined ? {} : { profile: structuredClone(state.profile) },
       })
       return {
-        id, provider, added, removed, unchanged, skipped, firstWrite: state.firstWrite,
+        id, provider, origin: catalog.origin, added, removed, unchanged, skipped, firstWrite: state.firstWrite,
         ...state.blocked === undefined ? {} : { blocked: state.blocked },
       }
     },

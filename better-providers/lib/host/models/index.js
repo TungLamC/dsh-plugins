@@ -1,9 +1,10 @@
 /**
  * The models row: the `betterProvidersModels` Remote service the Models page calls
- * to refresh a built-in pi-ai route's model list (sync.ts) from pi.dev (pi-dev.ts)
- * against the catalog dsh serves (local.ts), or to reset it to that catalog
- * (reset.ts), writing the route's settings (settings.ts). Both need this plugin to
- * load dsh's own pi-ai: another copy may ship another catalog.
+ * to refresh a built-in pi-ai route's model list (sync.ts) from the newest
+ * (newest.ts) of pi.dev's catalog (pi-dev.ts) and the latest npm release's
+ * (npm.ts) against the catalog dsh serves (local.ts), or to reset it to that
+ * catalog (reset.ts), writing the route's settings (settings.ts). Both need this
+ * plugin to load dsh's own pi-ai: another copy may ship another catalog.
  */
 var __runInitializers = (this && this.__runInitializers) || function (thisArg, initializers, value) {
     var useValue = arguments.length > 2;
@@ -46,6 +47,8 @@ import { nodeLocator, piAiIdentity } from "../kit/pi-ai-identity.js";
 import { guard, Refusal } from "../kit/refusal.js";
 import { registerHost } from "../kit/typert.js";
 import { installedCatalog } from "./local.js";
+import { newestCatalog } from "./newest.js";
+import { npmCatalog } from "./npm.js";
 import { piDevCatalog } from "./pi-dev.js";
 import { createCatalogReset } from "./reset.js";
 import { routeSettings } from "./settings.js";
@@ -85,9 +88,13 @@ let BetterProvidersModels = (() => {
             const installed = installedCatalog();
             // The settings service writes through the configuration editor, so it is there whenever settings is.
             const settings = routeSettings({ settings: ctx.settings, editor: ctx.get('configEditor') });
+            // The global fetch, so dsh's NODE_USE_ENV_PROXY applies.
+            const fetch = (input, init) => globalThis.fetch(input, init);
+            const remote = newestCatalog([['pi.dev', piDevCatalog(fetch)], ['npm', npmCatalog(fetch)]], (source, provider, error) => {
+                ctx.logger.warn('better-providers-models: the %s catalog of %s could not be read (%s); using the other', source, provider, error instanceof Error ? error.message : String(error));
+            });
             this.parts = {
-                // The global fetch, so dsh's NODE_USE_ENV_PROXY applies.
-                sync: createCatalogSync({ remote: piDevCatalog((input, init) => globalThis.fetch(input, init)), installed, settings }),
+                sync: createCatalogSync({ remote, installed, settings }),
                 reset: createCatalogReset({ installed, settings }),
             };
         }

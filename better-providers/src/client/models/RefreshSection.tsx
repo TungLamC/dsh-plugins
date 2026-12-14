@@ -1,16 +1,16 @@
 /**
  * The models row on a built-in pi-ai provider card: where the models are read
  * from, a button that opens a dialog comparing the route with pi-ai's newest
- * catalog there, and one that opens the dialog resetting the route to the built-in
+ * catalog of those sources, and one that opens the dialog resetting the route to the built-in
  * list (ResetDialog.tsx). In the refresh dialog the new models are checked to add
  * and the withdrawn ones to keep; writing applies the choice. What shows when is
  * decided by `describePreview`; this file lays it out.
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import { CATALOG_SOURCE, type CatalogChoice, type CatalogPreview, type ModelsRemote } from '../../shared/models.wire.ts'
+import { CATALOG_SOURCES, type CatalogChoice, type CatalogPreview, type CatalogSource, type ModelsRemote } from '../../shared/models.wire.ts'
 import { settle } from '../kit/settle.ts'
 import { Folded, Groups } from './Groups.tsx'
 import { defaultChoice, describePreview, failureText, outcomeEffect, toggle, type Note } from './model.ts'
@@ -35,13 +35,18 @@ function Section({ provider, remote, t }: Props): ReactNode {
   const [open, setOpen] = useState<'refresh' | 'reset'>()
   const [notice, setNotice] = useState<string>()
   const close = (next?: string): void => { setOpen(undefined); setNotice(next) }
-  const source = `${CATALOG_SOURCE}/${provider.provider}`
+  const sources = Object.keys(CATALOG_SOURCES) as CatalogSource[]
   return (
     <section className={css['panel']} aria-label={t('title')}>
       <div className={css['header']}>
-        <span className={css['source']} title={`https://${source}`}>
+        <span className={css['source']}>
           {t('source')}
-          <code className={css['url']}>{source}</code>
+          {sources.map((source, index) => (
+            <Fragment key={source}>
+              {index > 0 && t('sourceSeparator')}
+              <code className={css['url']} title={CATALOG_SOURCES[source].url(provider.provider)}>{CATALOG_SOURCES[source].label}</code>
+            </Fragment>
+          ))}
         </span>
         <span className={css['actions']}>
           <Button variant="outline" size="sm" onClick={() => { setNotice(undefined); setOpen('refresh') }}>{t('refresh')}</Button>

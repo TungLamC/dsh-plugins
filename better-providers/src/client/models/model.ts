@@ -5,7 +5,7 @@
  */
 
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import type { ApplyOutcome, CatalogChoice, CatalogPreview, PreviewModel, ResetPreview } from '../../shared/models.wire.ts'
+import { CATALOG_SOURCES, type ApplyOutcome, type CatalogChoice, type CatalogOrigin, type CatalogPreview, type PreviewModel, type ResetPreview } from '../../shared/models.wire.ts'
 import type { Settled } from '../kit/settle.ts'
 import type { LocaleKey } from './locales.ts'
 
@@ -78,12 +78,34 @@ function changes(preview: CatalogPreview, choice: CatalogChoice): boolean {
   return choice.add.length > 0 || preview.removed.some(model => !choice.keep.includes(model.id))
 }
 
-export function describePreview(preview: CatalogPreview, choice: CatalogChoice, t: T): PreviewPresentation {
+/** Which catalog a preview was made from, and the sources it could not be compared with. */
+function originNotes(origin: CatalogOrigin, t: T, formatTime: (epochMs: number) => string): Note[] {
+  const time = origin.generatedAt === undefined ? undefined : formatTime(origin.generatedAt)
+  const notes: Note[] = [{
+    tone: 'hint',
+    text: origin.source === 'npm'
+      ? t('origin.npm', { version: origin.version ?? '?', time: time ?? '?' })
+      : time === undefined ? t('origin.pi.dev.undated') : t('origin.pi.dev', { time }),
+  }]
+  if (origin.unavailable !== undefined && origin.unavailable.length > 0) {
+    notes.push({ tone: 'hint', text: t('origin.unavailable', { sources: origin.unavailable.map(source => CATALOG_SOURCES[source].label).join(t('sourceSeparator')) }) })
+  }
+  return notes
+}
+
+/**
+ * @param formatTime - how the catalog's time is shown; the browser's locale by default.
+ */
+export function describePreview(
+  preview: CatalogPreview, choice: CatalogChoice, t: T,
+  formatTime: (epochMs: number) => string = epochMs => new Date(epochMs).toLocaleString(),
+): PreviewPresentation {
   const notes: Note[] = []
   const offersChange = preview.added.length > 0 || preview.removed.length > 0
   if (preview.blocked !== undefined) notes.push({ tone: 'error', text: t(`blocked.${preview.blocked}`) })
   else if (offersChange && preview.firstWrite) notes.push({ tone: 'warn', text: t('firstWrite') })
   if (!offersChange) notes.push({ tone: 'hint', text: t('upToDate') })
+  notes.push(...originNotes(preview.origin, t, formatTime))
 
   const groups: GroupLine[] = []
   const add = (kind: GroupKind, items: ItemLine[], hint?: string): void => {
