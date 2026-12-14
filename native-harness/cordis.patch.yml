@@ -33,6 +33,10 @@
             name: '@deepseek-ai/dsh-tool-todo'
             config:
               allowParallelInProgress: true
+          # dsh's scheduled-task tools, so a session can create and manage tasks that open sessions on its own
+          # preset. The harness sees them only where the profile's `hostTools` lists them.
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
     - id: preset-codex-native
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -56,6 +60,10 @@
             name: '@deepseek-ai/dsh-tool-todo'
             config:
               allowParallelInProgress: true
+          # dsh's scheduled-task tools, so a session can create and manage tasks that open sessions on its own
+          # preset. The harness sees them only where the profile's `hostTools` lists them.
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
     - id: preset-antigravity-native
       name: '@deepseek-ai/dsh-agent-preset'
       config:
@@ -79,3 +87,7 @@
             name: '@deepseek-ai/dsh-tool-todo'
             config:
               allowParallelInProgress: true
+          # dsh's scheduled-task tools, so a session can create and manage tasks that open sessions on its own
+          # preset. The harness sees them only where the profile's `hostTools` lists them.
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
