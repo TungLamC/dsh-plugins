@@ -1,5 +1,5 @@
 /**
- * The priority bridge on the real pi-ai dsh ships, the only release dsh-llm-pi-ai accepts:
+ * The priority bridge on the real pi-ai dsh ships, the oldest release dsh-llm-pi-ai accepts:
  * the replaced `Models.streamSimple` reaches pi-ai's own Codex protocol, whose
  * request body then carries `service_tier`. Only the network is fake.
  */
@@ -25,7 +25,7 @@ interface Release {
 }
 
 const RELEASES: Record<string, Release> = {
-  '1.8.0': { entry: import.meta.resolve('@earendil-works/pi-ai/models'), createModels: latestModels.createModels as never, codex: latestCodex },
+  '1.9.0': { entry: import.meta.resolve('@earendil-works/pi-ai/models'), createModels: latestModels.createModels as never, codex: latestCodex },
 }
 
 const cleanup: (() => unknown)[] = []

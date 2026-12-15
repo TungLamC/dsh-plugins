@@ -115,7 +115,7 @@ export async function agentWorld(
   // No persistence backend is mounted, so the session data stays in memory.
   for (const plugin of [Llm, Sessions, SessionData, Projection, SystemPrompt, Tools, Agents, TokenMeter]) await ctx.plugin(plugin)
   await ctx.plugin(NativeRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(TodoTool, { allowParallelInProgress: true })
   const fake = new FakeHarness('codex', { models: [], modes: [], commands: [] }, script)
   const harness = options.harness ?? fake

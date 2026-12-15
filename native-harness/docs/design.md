@@ -228,10 +228,11 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ### 3.7 Agent 层（配置开关 `agentLayer`，默认开）
 
-原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；关掉时仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.2.3-alpha.4。
+原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；关掉时仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.3.0-rc.2。
 
-- **NativeAwareLoop**（`src/host/loop.ts`，入口 `dsh-native-harness/loop`）：继承 dsh 的 `AgentLoop`，覆盖 `createAgent`、`createFromData`、`resume`，仍以 `agentLoop` 提供服务，工厂槽和 `inbox`、`modelSelection` 两个投影由父类注册。profile patch 停用 `agent-loop`，插入 `native-agent-loop`；没有驱动接入（开关关闭）时它就是 dsh 的循环。
-  - 预设是原生的走原生一支，照循环的工厂生命周期写：经 `ctx.sessionData` 新建或打开会话数据（数据持有写句柄；新建时存 seed，打开时给崩溃留下的未闭合轮次补 `interrupted` 收尾）、用数据构造 Session、`data.flush()` 存下还没落盘的部分、`sessions.enter`/`announce`、恢复中断时认领的输入、`setup` 与 `commit()`、`agents.enter`/`announce`、失败回滚、按序销毁。只用公开导出。
+- **NativeAwareLoop**（`src/host/loop.ts`，入口 `dsh-native-harness/loop`）：继承 dsh 的 `AgentLoop`，仍以 `agentLoop` 提供服务，工厂槽和 `inbox`、`modelSelection` 两个投影由父类注册。profile patch 停用 `agent-loop`，插入 `native-agent-loop`；没有驱动接入（开关关闭）时它就是 dsh 的循环。
+  - 工厂：dsh 0.3.0 起循环的 `createAgent`、`resume`、`createFromData` 是私有方法，循环在自己的 `[Service.init]` 里把私有字段 `factory`（一个转调这三个方法的普通对象）交给 `ctx.agents.setFactory`，没有公开的入口换掉它。NativeAwareLoop 在调父类的 `[Service.init]` 之前把这个字段换成自己的工厂（`routeFactory`）：也是普通对象，按预设分流，原生预设走下面的原生一支，别的转给取出来的循环工厂，两支建好的句柄都交给预设切换的跟踪（见最后一条）。这是插件唯一碰 dsh-agent-loop 内部的地方。字段不在、或不是带这三个函数的对象（上游改了内部实现）时，`native-agent-loop` 启动失败，错误里写明依赖的字段和现在的形状；这时没有循环注册工厂，dsh 建不了会话，不会悄悄让所有会话都跑在 dsh 的循环上。把 profile 里的 `agent-loop` 重新打开、停用 `native-agent-loop` 可以先用 dsh 自己的循环，原生预设退回隐藏 provider。
+  - 预设是原生的走原生一支，照循环的工厂生命周期写：经 `ctx.sessionData` 新建或打开会话数据（数据持有写句柄；新建时存 seed，打开时给崩溃留下的未闭合轮次补 `interrupted` 收尾）、用数据构造 Session、`data.flush()` 存下还没落盘的部分、`sessions.enter`/`announce`、恢复中断时认领的输入、`setup` 与 `commit()`、`agents.enter`/`announce`、失败回滚、按序销毁。这一支只用公开导出。
   - `createFromData` 拿到的是别人建好的会话数据（dsh 的会话控制器分叉时走这里），预设从数据的会话头和第一轮之前的 `agent-preset/selected` 读。
   - `resume` 只有会话 id：先开只读句柄，读到第一条 `turn/start` 为止，取最后一条 `agent-preset/selected`（没有就用会话头）判断走哪一支。
   - 分叉：dsh 0.2.3 的普通分叉不在会话头写 `parentSession`，0.2.3-alpha.4 起会话控制器分叉时也不再告诉工厂父会话是谁，所以原生会话的分叉点按继承到的消息找（3.3），不靠父会话。子智能体的分叉仍经 `createAgent` 带 `parentSource`，工厂把父会话记进插件存储的 `forkedFrom`，只给没记消息 id 的旧检查点用。
@@ -379,7 +380,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - `tests/route.test.ts`：创建即路由且不带推理等级、空白会话切入原生预设立即路由、切出恢复原选择、再切入、换到另一个 harness 预设不带走模型、切出后发消息走普通模型、内存没有原选择时退回创建时的模型、`/model`（含轮次中途）被改回、活会话与冷会话换模型、存储模型从下一步生效、兜底失败不发给别的模型。测试组合的 `harnessOf` 跟随可切换的预设。
 - `tests/runtime.test.ts`：原生会话在 `cwd` 依赖给出的目录打开（而不是会话头的项目目录），存储记下最近一次打开的目录；分叉按继承到的回答的消息 id 找检查点（记它的会话和分叉无关也找得到）、没有会话记过这条回答时是新上下文并带提示、回答之后还有对话事件时不分叉、别的 harness 的回答不分叉；旧检查点没有消息 id 时按工厂记下的 `forkedFrom` 分叉；提交轮次时检查点带上消息 id。
 - `tests/store.test.ts`：存储域上的会话存储按消息 id 跨会话找检查点，没记 id 的旧检查点不参与。
-- `tests/loop.test.ts`：工厂（NativeAwareLoop）接安装版 dsh 和 dsh 的 JSONL 持久化后端，会话真的落盘再读回。原生预设的会话新建、跑一轮、销毁、恢复后接着跑，读回的日志通过 dsh 的校验且没有重复事件；照 dsh 分叉会话的做法（数据分叉后交给 `createFromData`）得到的子会话跑在 NativeAgent 上，原生会话从父会话那一轮的切点分叉；分叉的分叉从真正跑过那一轮的会话分叉；继承的轮次没有切点时是新上下文并带提示；别的预设的数据仍交给 dsh 的循环。
+- `tests/loop.test.ts`：工厂（NativeAwareLoop）接安装版 dsh 和 dsh 的 JSONL 持久化后端，会话真的落盘再读回。原生预设的会话新建、跑一轮、销毁、恢复后接着跑，读回的日志通过 dsh 的校验且没有重复事件；照 dsh 分叉会话的做法（数据分叉后交给 `createFromData`）得到的子会话跑在 NativeAgent 上，原生会话从父会话那一轮的切点分叉；分叉的分叉从真正跑过那一轮的会话分叉；继承的轮次没有切点时是新上下文并带提示；别的预设的数据仍交给 dsh 的循环；dsh-agent-loop 的 `factory` 字段不在或缺方法时，循环启动失败并写明原因，也没有工厂顶上。组合里先挂 `sessionData` 的提供方再挂 dsh-session-projection（0.3.0 起它注入 `sessionData`，挂反了它和后面依赖它的服务会晚一拍才起来）。
 - `tests/endpoints.test.ts`：端点配置的默认值与校验（id 格式、重复 id、默认端点不存在）、生效端点的回退顺序、端点环境替换宿主的上游变量，`$NAME` 只在凭据存储、只在环境变量、两处都有（存储优先）、两处都没有（报错指出变量）时各自的结果（解析函数用替身）；用记录启动环境的假 `claude` 验证：解析期间的两条消息只启动一个进程，用的是存储里的值，期间切换端点就在新端点上启动，缺变量或会话已关闭时不启动进程；没配端点时：三个 `NATIVE_HARNESS_ANTHROPIC_*` 都没有就保留宿主的 `ANTHROPIC_*`，有 URL 和 token 时替换宿主的上游（宿主的 key 不留），只有 key 时只写 key，只有 URL 时报错指出缺的变量，有端点时不读这三个变量；假 `claude` 验证每个进程按启动时存储里的值启动，只有 URL 时不启动进程，目录进程也用这三个变量；切换提示显示在对话里且端点写进存储。
 - 真实 CLI 烟测（端点）：在网关 A 上跑一轮（宿主的 `ANTHROPIC_*` 已清掉），空闲时切到网关 B 返回 `applied` 并释放进程，下一条消息在网关 B 上启动，先出"已切换到网关 B"再出 `endpoint` 事件，请求到达 网关 B（当时额度用完，返回 429）。
 - `tests/terminal.test.ts`：终端会话列表排除 dsh 自己的会话、标题回退顺序、上限 30、开着的标记；按 id 查找；进程登记只认进程还在的条目，坏文件和非 json 文件跳过；`startOptions` 的四种组合；直接续接与副本的 origin 和提示、副本报出 id 后改为 resume、第一次 committed 清掉接管；换一个、取消、已有自己会话时拒绝、会话已打开时拒绝。

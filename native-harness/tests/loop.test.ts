@@ -66,11 +66,14 @@ const newId = () => SessionId(`session-${randomUUID()}`)
 async function factory(options: { cuts: boolean } = { cuts: false }) {
   const root = await mkdtemp(join(tmpdir(), 'native-harness-loop-'))
   const ctx = new Context()
-  for (const plugin of [Llm, Sessions, Projection, SystemPrompt, Tools, Agents, TokenMeter]) await ctx.plugin(plugin)
+  await ctx.plugin(Llm)
+  await ctx.plugin(Sessions)
   await ctx.plugin(Persistence, { root })
+  // Session data comes before the projection registry, which injects it; the services after it inject the registry.
   await ctx.plugin(SessionData)
+  for (const plugin of [Projection, SystemPrompt, Tools, Agents, TokenMeter]) await ctx.plugin(plugin)
   await ctx.plugin(NativeRegistry)
-  await ctx.plugin(NativeAwareLoop, { agents: [] })
+  await ctx.plugin(NativeAwareLoop)
   await ctx.plugin(TodoTool, { allowParallelInProgress: true })
   const harness = new FakeHarness('codex', { models: [], modes: [], commands: [] }, reply(options.cuts))
   const store = memoryStore()
@@ -191,6 +194,32 @@ test('a fork whose inherited turn left no cut starts a new native context and sa
   assert.equal(answers[0], 're: one')
   assert.match(answers.slice(1).join('\n'), /parent context was not inherited/)
   assert.match(answers.at(-1)!, /re: two/)
+})
+
+/** NativeAwareLoop on a dsh whose agent loop holds `held` in the private `factory` field the plugin replaces. */
+const reshaped = (held: unknown) =>
+  class extends NativeAwareLoop {
+    constructor(ctx: Context, config: ConstructorParameters<typeof NativeAwareLoop>[1]) {
+      super(ctx, config)
+      ;(this as unknown as { factory: unknown }).factory = held
+    }
+  }
+
+test('a dsh whose agent loop has no factory field to replace fails the loop at startup instead of running every session on dsh\'s loop', async () => {
+  const cases: [held: unknown, said: RegExp][] = [
+    [undefined, /`factory` field of @deepseek-ai\/dsh-agent-loop.*the field is undefined/],
+    [{ createAgent: async () => {}, resume: async () => {} }, /`factory` field of @deepseek-ai\/dsh-agent-loop.*the field lacks createFromData/],
+  ]
+  for (const [held, said] of cases) {
+    const ctx = new Context()
+    cleanup.push(() => ctx.fiber.dispose())
+    for (const plugin of [Llm, Sessions, SessionData, Projection, SystemPrompt, Tools, Agents]) await ctx.plugin(plugin)
+    await assert.rejects(async () => {
+      await ctx.plugin(reshaped(held))
+    }, said)
+    // No factory took the slot: creating an Agent fails rather than landing on dsh's loop.
+    await assert.rejects(ctx.agents.create({ sessionId: newId(), meta: NATIVE }), /no agent factory registered/)
+  }
 })
 
 test('data of another preset handed to the factory stays on dsh\'s loop', async () => {

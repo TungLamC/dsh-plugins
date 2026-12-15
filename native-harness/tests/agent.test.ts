@@ -158,7 +158,7 @@ test('the inbox writes follow dsh’s loop, so its inbox projection agrees', asy
     w.send('first')
     await settle()
     const queued = w.send('second')
-    const view = () => w.ctx.sessionProjections.snapshot(w.agent.session, ['inbox']).values.inbox as unknown as { 'next-turn': { id: string }[] }
+    const view = () => w.ctx.sessionProjections.getProjections(w.agent.session, ['inbox']).values.inbox as unknown as { 'next-turn': { id: string }[] }
     assert.deepEqual(w.agent.inbox.nextTurn.map((message) => message.id), [queued.id])
     assert.deepEqual(view()['next-turn'].map((message) => message.id), [queued.id])
     release()

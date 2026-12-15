@@ -10,7 +10,7 @@
     "directory": "better-providers"
   },
   "engines": {
-    "dsh": ">=0.2.3-alpha.4"
+    "dsh": ">=0.3.0-rc.2"
   },
   "exports": {
     ".": "./lib/host/main/index.js",
@@ -55,12 +55,12 @@
     "test": "vitest run --root .. better-providers"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.2.0-alpha.3",
-    "@deepseek-ai/dsh-llm": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-llm-pi-ai": ">=0.2.3-alpha.4",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.2.3-alpha.4",
-    "@deepseek-ai/schemastery": "^3.20.0-alpha.3",
-    "@earendil-works/pi-ai": "^1.8.0",
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm-pi-ai": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.2",
+    "@deepseek-ai/schemastery": "^3.20.0",
+    "@earendil-works/pi-ai": "^1.9.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {

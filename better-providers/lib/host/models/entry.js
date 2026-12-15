@@ -28,6 +28,7 @@ export const OFFERED_COMPAT = {
     'anthropic-messages': [
         'supportsEagerToolInputStreaming', 'supportsLongCacheRetention', 'supportsCacheControlOnTools', 'supportsTemperature',
         'forceAdaptiveThinking', 'allowEmptySignature', 'supportsStrictTools', 'supportsMessageThreads',
+        'supportsMidConvoSystemMessages', 'supportsMidConvoToolChanges',
     ],
     'bedrock-converse-stream': STRICT_MODE,
     'google-generative-ai': STRICT_MODE,

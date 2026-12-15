@@ -8,6 +8,11 @@
  * of a native preset get a NativeAgent; everything else goes to dsh's loop.
  * Without one it is dsh's loop.
  *
+ * dsh's loop keeps its creation paths private and registers them on
+ * `ctx.agents` through a private plain object, `factory`. Before the loop
+ * registers it, this class puts a factory of its own in that field, which
+ * routes each call by preset and hands the rest to the loop's (`routeFactory`).
+ *
  * The native branch repeats the factory lifecycle of dsh's loop
  * (`createAgent`, `createFromData`, `resumeWith`, `initializeAgent` in
  * `@deepseek-ai/dsh-agent-loop`): create or open the Session's data, which
@@ -86,6 +91,13 @@ function recordedModel(events, provider) {
     }
     return {};
 }
+const FACTORY_METHODS = ['createAgent', 'resume', 'createFromData'];
+/** The members of an `AgentFactory` that `value` lacks; empty when it has all three. */
+function missingFactoryMethods(value) {
+    if (typeof value !== 'object' || value === null)
+        return [...FACTORY_METHODS];
+    return FACTORY_METHODS.filter((name) => typeof value[name] !== 'function');
+}
 export default class NativeAwareLoop extends AgentLoop {
     driver;
     host;
@@ -99,6 +111,8 @@ export default class NativeAwareLoop extends AgentLoop {
         this.host = ctx;
     }
     async [Service.init]() {
+        // The loop registers `this.factory` on `ctx.agents` in its own init, so the field is replaced first.
+        this.routeFactory();
         await super[Service.init]();
         const ctx = this.host;
         // Registered after the loop's own teardown, so it runs first: native agents go before the loop.
@@ -124,9 +138,37 @@ export default class NativeAwareLoop extends AgentLoop {
                 this.driver = undefined;
         };
     }
-    async createAgent(ownerCtx, options) {
+    // ---- the factory ----
+    /**
+     * Put a routing factory in place of the loop's. dsh-agent-loop (0.3.0 on) keeps
+     * `createAgent`, `resume` and `createFromData` private and registers them on
+     * `ctx.agents` through its private `factory` field, a plain object; there is no
+     * public way to register another factory in its place, so this is the one place
+     * the plugin reaches into the loop's internals. When the field no longer holds
+     * such an object, the loop's startup fails here rather than run every session on
+     * dsh's loop without saying so.
+     */
+    routeFactory() {
+        const slot = this;
+        const missing = missingFactoryMethods(slot.factory);
+        if (missing.length) {
+            const found = typeof slot.factory === 'object' && slot.factory !== null ? `lacks ${missing.join(', ')}` : `is ${slot.factory === null ? 'null' : typeof slot.factory}`;
+            throw new Error('dsh-native-harness/loop routes native presets by replacing the private `factory` field of @deepseek-ai/dsh-agent-loop, ' +
+                `which it expects to be an object with createAgent, resume and createFromData; in this dsh the field ${found}. ` +
+                'The loop changed its internals: update dsh-native-harness, or enable the `agent-loop` row again in place of `native-agent-loop`.');
+        }
+        const loop = slot.factory;
+        // A plain object, like the loop's: ctx.agents calls it as-is with the caller as `ownerCtx`.
+        const factory = {
+            createAgent: (ownerCtx, options) => this.routeCreate(loop, ownerCtx, options),
+            resume: (ownerCtx, options) => this.routeResume(loop, ownerCtx, options),
+            createFromData: (ownerCtx, data, options) => this.routeCreateFromData(loop, ownerCtx, data, options),
+        };
+        slot.factory = factory;
+    }
+    async routeCreate(loop, ownerCtx, options) {
         const harness = this.driver?.harnessOf(options.meta?.agentPreset);
-        const handle = harness ? await this.createNative(ownerCtx, options, harness) : await super.createAgent(ownerCtx, options);
+        const handle = harness ? await this.createNative(ownerCtx, options, harness) : await loop.createAgent(ownerCtx, options);
         return this.published(handle);
     }
     /**
@@ -134,7 +176,7 @@ export default class NativeAwareLoop extends AgentLoop {
      * naming its parent; the first open finds the native conversation to fork by the
      * assistant message the child inherited (`SessionRuntime`).
      */
-    async createFromData(ownerCtx, data, options) {
+    async routeCreateFromData(loop, ownerCtx, data, options) {
         let history;
         try {
             history = await data.readEvents();
@@ -146,10 +188,10 @@ export default class NativeAwareLoop extends AgentLoop {
         const harness = this.driver?.harnessOf(dataPreset(data, history));
         const handle = harness
             ? await this.nativeFromData(ownerCtx, data, history, options, harness)
-            : await super.createFromData(ownerCtx, data, options);
+            : await loop.createFromData(ownerCtx, data, options);
         return this.published(handle);
     }
-    async resume(ownerCtx, options) {
+    async routeResume(loop, ownerCtx, options) {
         const persistence = this.host.get('sessionPersistence');
         const driver = this.driver;
         let harness;
@@ -163,7 +205,7 @@ export default class NativeAwareLoop extends AgentLoop {
             }
         }
         // A harness was found only through a mounted persistence backend, which the resume needs too.
-        const handle = harness ? await this.resumeNative(ownerCtx, options, harness) : await super.resume(ownerCtx, options);
+        const handle = harness ? await this.resumeNative(ownerCtx, options, harness) : await loop.resume(ownerCtx, options);
         return this.published(handle);
     }
     // ---- preset switches ----

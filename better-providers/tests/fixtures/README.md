@@ -7,7 +7,7 @@ account is synthetic: no token, account id, e-mail or real usage figure.
   `kimi-coding` and `xai`, verbatim (October 2026). The catalog is public and read
   without an account. The tests have `openai-codex` add `gpt-6.1-terra`,
   `kimi-coding` add `k3.1-pro` and `k3.1-pro-highspeed`, and `xai` add nothing.
-  The snapshot stays as it is while pi-ai moves on: pi-ai 1.8.0 ships all of these
+  The snapshot stays as it is while pi-ai moves on: pi-ai 1.9.0 ships all of these
   and two more `openai-codex` models, so `models-llm-pi-ai.test.ts` runs those
   scenarios against the installed catalog cut back to what a pi-ai older than
   the snapshot shipped.

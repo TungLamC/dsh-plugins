@@ -27,7 +27,7 @@ const CODEX_API = 'openai-codex-responses';
  */
 const SHARED = Symbol.for('dsh-better-providers/codex-priority@1');
 /** The pi-ai releases the contract tests run the bridge against: the one dsh ships, which is also the oldest dsh-llm-pi-ai accepts. */
-export const TESTED_PI_AI = ['1.8.0'];
+export const TESTED_PI_AI = ['1.9.0'];
 function release(version) {
     const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
     return match === null ? undefined : match.slice(1, 4).map(Number);

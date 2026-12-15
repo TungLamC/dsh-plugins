@@ -6,8 +6,6 @@
 - insert:
     - id: native-agent-loop
       name: dsh-native-harness/loop
-      config:
-        agents: []
     - id: native-harness
       name: dsh-native-harness
     - id: preset-claude-code-native
