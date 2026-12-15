@@ -28,7 +28,7 @@ DeepSeek Harness（dsh）插件集合，每个插件一个顶层目录。
    - zod：`npm view @deepseek-ai/dsh-typert-protocol@<版本> dependencies.zod`
    - pi-ai：`npm view @deepseek-ai/dsh-llm-pi-ai@<版本> dependencies`
 2. `pnpm install`，再跑 `pnpm build` 和 `pnpm test`。
-3. 有不通过的，说明这个版本改了插件用到的东西。照官方升级指南把插件改成新写法，旧版本由下限挡住，不用同时兼容；改完把这个插件的下限抬到新版本。指南在 deepseek-ai/deepseek-harness 的 `docs/upgrade-guide/v<版本>/`：目录按升级前的版本命名，要在 `dsh-v<新版本>` 这个 tag 上看。一次跨了几个版本时，从原来钉的版本起、到新版本之前的每个目录都要读，比如从 0.2.3-alpha.4 升到 0.3.0-rc.2，读 `v0.2.3-alpha.4/`、`v0.3.0-alpha.1/`、`v0.3.0-rc.1/`。
+3. 有不通过的，说明这个版本改了插件用到的东西。照官方升级指南把插件改成新写法，不用同时兼容旧版本：改完的代码在旧版本上用不了时，把这个插件的下限抬到新版本，由下限挡住旧版本；在旧版本上照样能用的改动（比如只改了测试）不抬。指南在 deepseek-ai/deepseek-harness 的 `docs/upgrade-guide/v<版本>/`：目录按升级前的版本命名，要在 `dsh-v<新版本>` 这个 tag 上看。一次跨了几个版本时，从原来钉的版本起、到新版本之前的每个目录都要读，比如从 0.2.3-alpha.4 升到 0.3.0-rc.2，读 `v0.2.3-alpha.4/`、`v0.3.0-alpha.1/`、`v0.3.0-rc.1/`。
 4. 两个命令都通过后，把 catalog、lockfile、源码和 `lib/` 放进同一个提交。
 5. 这个版本也是 `main` 追的版本时，把 `develop` 合并进 `main`（见「分支」）。
 
