@@ -61,6 +61,7 @@ import { Offers } from "./offers.js";
 import { mirrorPreset, permissionCommand } from "./permissions.js";
 import { installRoute } from "./route.js";
 import { SessionRuntime } from "./runtime.js";
+import { installTaskActivity } from "./session-activity.js";
 import { emptyRecord, openSessionStore } from "./store.js";
 import { findTerminalSession, listTerminalSessions, localTerminalDeps } from "./terminal.js";
 /** The SDK spawns the executable directly, so resolve bare names against PATH once. */
@@ -362,6 +363,7 @@ let NativeHarness = (() => {
                 },
                 fallback: (harness) => this.defaults[harness].model || 'default',
             });
+            installTaskActivity(ctx, (sessionId) => this.tasks(sessionId));
             ctx.on('session/event', (session, event) => this.bridge.sessionEvent(session.id, event), { global: true });
             ctx.on('agent/inbox/inserted', ({ agent, message }) => this.bridge.inboxInserted(agent, message), { global: true });
             ctx.on('agent/disposed', ({ agent }) => void this.bridge.forget(agent.id), { global: true });

@@ -162,6 +162,9 @@ catalogs:
     '@deepseek-ai/dsh-working-directory':
       specifier: 0.3.0-rc.4
       version: 0.3.0-rc.4
+    '@deepseek-ai/dsh-workspace':
+      specifier: 0.3.0-rc.4
+      version: 0.3.0-rc.4
     '@deepseek-ai/schemastery':
       specifier: 3.20.1
       version: 3.20.1
@@ -351,6 +354,9 @@ importers:
       '@deepseek-ai/dsh-working-directory':
         specifier: 'catalog:'
         version: 0.3.0-rc.4(8a066ff39d96fbf9b1a03f19c94adb5b)
+      '@deepseek-ai/dsh-workspace':
+        specifier: 'catalog:'
+        version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-session-persistence@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-session@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-llm@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))))(@deepseek-ai/dsh-timeout@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-session@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-llm@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))))(@deepseek-ai/dsh-storage-domain@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-storage@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-storage@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-typert-protocol@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)))
       '@deepseek-ai/schemastery':
         specifier: 'catalog:'
         version: 3.20.1

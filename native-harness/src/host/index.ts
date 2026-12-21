@@ -71,6 +71,7 @@ import { Offers } from './offers.ts'
 import { mirrorPreset, permissionCommand, type CommandOutcome } from './permissions.ts'
 import { installRoute, type Route } from './route.ts'
 import { SessionRuntime } from './runtime.ts'
+import { installTaskActivity } from './session-activity.ts'
 import { emptyRecord, openSessionStore, type SessionStore } from './store.ts'
 import { findTerminalSession, listTerminalSessions, localTerminalDeps, type TerminalDeps } from './terminal.ts'
 import type { NativeDriver } from './loop.ts'
@@ -362,6 +363,7 @@ export default class NativeHarness extends TypertRemoteService {
       },
       fallback: (harness) => this.defaults[harness].model || 'default',
     })
+    installTaskActivity(ctx, (sessionId) => this.tasks(sessionId))
     ctx.on('session/event', (session, event) => this.bridge.sessionEvent(session.id, event), { global: true })
     ctx.on('agent/inbox/inserted', ({ agent, message }) => this.bridge.inboxInserted(agent, message), { global: true })
     ctx.on('agent/disposed', ({ agent }) => void this.bridge.forget(agent.id), { global: true })
