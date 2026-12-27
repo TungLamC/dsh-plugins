@@ -18,7 +18,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${NS}: dictionaries`)
   // Owned by this context: unloading the bundle withdraws the namespace.
   await ctx.remote.$mount(WEB_ACCESS_REMOTE)
-  ctx.inject([`remote.${SERVICE}`], (child) => {
+  ctx.inject([`remote:${SERVICE}`], (child) => {
     child.effect(() => registerSettings(child, child.remote.webAccess), `${NS}: settings`)
   })
 }

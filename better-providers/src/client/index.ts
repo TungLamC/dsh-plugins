@@ -35,7 +35,7 @@ export async function apply(ctx: Context): Promise<void> {
   await ctx.remote.$mount(QUOTA_REMOTE)
   await ctx.remote.$mount(MODELS_REMOTE)
   await ctx.remote.$mount(CODEX_FAST_REMOTE)
-  ctx.inject(['remote.betterProviders', 'remote.betterProvidersOauth', 'remote.betterProvidersQuota', 'remote.betterProvidersModels', 'remote.betterProvidersCodexFast'], (child) => {
+  ctx.inject(['remote:betterProviders', 'remote:betterProvidersOauth', 'remote:betterProvidersQuota', 'remote:betterProvidersModels', 'remote:betterProvidersCodexFast'], (child) => {
     const presence = follow<PartsPresence>(signal => child.remote.betterProviders.watchParts(signal))
     child.effect(() => () => { presence.dispose() }, 'better-providers: parts presence')
     const plans = createPlanBoard()

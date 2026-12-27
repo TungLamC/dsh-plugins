@@ -210,7 +210,7 @@ describe('context windows with llm-pi-ai', () => {
   it('writes a window llm-pi-ai accepts, as an override and in the route\'s own list, and removes it again', async () => {
     const check = await piAiCheck()
     const installed = installedCatalog()
-    const codex = [...installed.route('openai-codex')!.models].map(([id, model]) => ({ id, name: model.name, contextWindow: model.contextWindow!, reservedOutput: 0 }))
+    const codex = [...installed.route('openai-codex')!.models].map(([id, model]) => ({ id, name: model.name, contextWindow: model.contextWindow! }))
     const limits = new Map(codex.map(model => [model.id, { defaultWindow: model.contextWindow, maxWindow: 872_000 }]))
     const context = (settings: RouteSettings) => createContextService({
       served: { list: async () => codex },

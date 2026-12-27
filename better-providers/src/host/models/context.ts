@@ -27,8 +27,6 @@ export interface ServedModel {
   id: string
   name: string
   contextWindow: number
-  /** The output cap dsh's compaction reserves for its requests; 0 when none is configured. */
-  reservedOutput: number
 }
 
 export interface ServedModels {
@@ -107,7 +105,6 @@ export function createContextService(deps: ContextDependencies): ContextService 
             id: model.id,
             name: model.name,
             contextWindow: model.contextWindow,
-            reservedOutput: model.reservedOutput,
             windowSet: windowSet(state.profile, model.id),
             ...codex === undefined ? {} : { codex },
             ...locked === undefined ? {} : { locked },
@@ -138,7 +135,7 @@ export function createContextService(deps: ContextDependencies): ContextService 
         if (limits.status !== 'read') throw new Refusal('limits-unknown', model.id)
         if (codex === undefined) throw new Refusal('window-locked', model.id)
         if (change.contextWindow > (codex.maxWindow ?? codex.defaultWindow)) throw new Refusal('window-too-large', model.id)
-        if (!compactionPoint(change.contextWindow, model.reservedOutput).ok) throw new Refusal('window-too-small', model.id)
+        if (!compactionPoint(change.contextWindow).ok) throw new Refusal('window-too-small', model.id)
         target = change.contextWindow === installed ? 'unset' : change.contextWindow
       }
 

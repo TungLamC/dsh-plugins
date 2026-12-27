@@ -128,7 +128,7 @@ let BetterProvidersModels = (() => {
                                 const info = await ctx.llm.resolveModelInfo(provider, model.id, signal).catch(() => undefined);
                                 if (info?.context === undefined)
                                     continue;
-                                served.push({ id: model.id, name: model.name, contextWindow: info.context.contextWindow, reservedOutput: info.defaultMaxTokens ?? 0 });
+                                served.push({ id: model.id, name: model.name, contextWindow: info.context.contextWindow });
                             }
                             return served;
                         },

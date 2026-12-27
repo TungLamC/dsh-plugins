@@ -33,11 +33,9 @@ export interface SessionRecord {
   /** Directory the native session was last opened in. */
   cwd?: string
   /**
-   * The dsh session this one was forked from, when the Agent-layer factory was
-   * told it as `parentSource` (a subagent fork). dsh 0.2.3 does not record the
-   * parent in the header of an ordinary fork, and since 0.2.3-alpha.4 the session
-   * controller's fork does not name it to the factory either. Only checkpoints
-   * without a `message` still need it.
+   * The dsh session this one was forked from. Only read: records written before
+   * dsh 0.4.0 hold it, where the factory was still told the parent of a fork.
+   * Only checkpoints without a `message` still need it.
    */
   forkedFrom?: string
   checkpoints: Checkpoint[]

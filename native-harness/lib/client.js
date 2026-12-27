@@ -1426,6 +1426,8 @@ function ModelMenu({ title, groups, current, defaultEffort = true, disabled, bus
 * public parts with the same behaviour: hidden for subagent sessions and without
 * agent-team; disabled while locked, saving, or before the model selection is known;
 * turning it off after the session has used a model asks first; no optimistic update.
+* Since dsh 0.4.0 dsh's switch also saves the choice as the default of new sessions; this one
+* changes the current session only.
 */
 const record = (value) => typeof value === "object" && value !== null ? value : void 0;
 /** The `agentTeam` projection, or undefined when agent-team is not installed. */
@@ -3105,7 +3107,7 @@ function teamPort(ctx) {
 		value = next;
 		for (const listener of listeners) listener();
 	};
-	ctx.inject(["remote.agentTeams"], (scope) => {
+	ctx.inject(["remote:agentTeams"], (scope) => {
 		const remote = scope.remote;
 		publish({ async setEnabled(sessionId, enabled) {
 			const result = await remote.agentTeams.setEnabled(sessionId, enabled);
@@ -3152,7 +3154,7 @@ async function apply(ctx) {
 		locale: NS
 	}, ActivityView));
 	await ctx.remote.$mount(REMOTE);
-	ctx.inject(["uiWorkspace", "remote.agentPresets"], (scope) => {
+	ctx.inject(["uiWorkspace", "remote:agentPresets"], (scope) => {
 		const modes = createModes(scope, (agentPreset) => scope.uiWorkspace.startSession(void 0, { agentPreset }));
 		scope.slots.inject("conversation.hero.agentPreset", () => scope.slots.register({
 			name: "conversation.hero.agentPreset",
@@ -3162,9 +3164,9 @@ async function apply(ctx) {
 		}, ModeSeat));
 	});
 	ctx.inject([
-		"remote.nativeHarness",
-		"remote.permissionPresets",
-		"remote.session"
+		"remote:nativeHarness",
+		"remote:permissionPresets",
+		"remote:session"
 	], (child) => {
 		const actions = nativeActions(child.remote.nativeHarness);
 		const harnessOf = (sessionId) => harnessOfPreset(child.sessions.list.getSnapshot().byId[sessionId]?.projectionValues?.agentPreset);

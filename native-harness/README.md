@@ -276,7 +276,7 @@ pnpm build         # 类型检查并重新生成 lib/（仓库根目录的 scrip
 pnpm test          # 库级测试：Fake harness + 安装版 dsh agent-loop / token-meter / tool-todo / native 工具注册表；Antigravity Adapter 对接用 ACP SDK 搭的假 agent
 ```
 
-本插件在 dsh 0.3.0-rc.2 上构建和测试，也只支持从这个版本起的 dsh；dsh 的开发依赖来自 `pnpm-workspace.yaml` 的 catalog。改完源码先构建，再把 `lib/` 和源码一起提交。
+本插件在 dsh 0.4.0-rc.1 上构建和测试，也只支持从这个版本起的 dsh；dsh 的开发依赖来自 `pnpm-workspace.yaml` 的 catalog。改完源码先构建，再把 `lib/` 和源码一起提交。
 
 ## 已知限制
 
@@ -289,6 +289,7 @@ pnpm test          # 库级测试：Fake harness + 安装版 dsh agent-loop / to
   - 在 harness 会话里用 `/model` 不会换掉原生模型，插件会马上把会话改回原生路由；dsh 仍会把选中的模型存为全局默认。
   - 如果 `/model` 和发送恰好挤在同一时刻，那一步会报错"不能从 dsh 切换模型"，不会发给别的模型，这条消息需要重发。
 - dsh 0.2.2-rc.5 起，其他插件可以往 dsh 模型菜单里加会话选项（`conversation.input.model.options`）。这个子槽位只由 dsh 自己的模型按钮渲染，本插件替换了模型按钮，只重画了其中 agent-team 的开关，其他插件加的选项在普通会话里看不到。
+  - dsh 0.4.0 起，dsh 自己的 agent-team 开关还会把这次的选择存成新会话的默认值；插件重画的开关只改当前会话。
 - 进工作区时（工作区选择器、侧栏的「在此工作区新建会话」、dsh 自己的「新会话」按钮和快捷键），dsh 会复用那里留下的空白会话。插件让它保持原来的模式，所以拿到的不一定是默认模式，要换就点模式按钮。
   - 原因：这些入口不指定模式，dsh 会把复用的空白会话改回默认模式。它和默认模式不是同一种引擎时，打开 `agentLayer` 的服务端只能按新模式重建这个会话，页面上它却一直标着已删除，输入框禁用，只能刷新。
   - 为此插件包了 dsh 页面的 `ctx.sessions.create`（[docs/design.md](docs/design.md) 第 0 节的例外，第 4 节的 keep-mode）。生效的是页面所在那台机器上的插件：经另一台 dsh 的页面使用这台主机时，那台机器上的插件也要是带这项处理的版本。

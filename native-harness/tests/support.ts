@@ -156,11 +156,11 @@ export async function world(
     bridge.sessionEvent(session.id, event)
   })
   ctx.on('agent/inbox/inserted', ({ agent, message }) => bridge.inboxInserted(agent, message))
-  const agent = await ctx.agentLoop.create(
-    SessionId(`session-${crypto.randomUUID()}`),
-    DEFAULT_ROUTE,
-    options.cwd ? { cwd: options.cwd } : undefined,
-  )
+  const { agent } = await ctx.agents.create({
+    sessionId: SessionId(`session-${crypto.randomUUID()}`),
+    agentOptions: DEFAULT_ROUTE,
+    ...(options.cwd ? { meta: { cwd: options.cwd } } : {}),
+  })
   return {
     ctx,
     agent,

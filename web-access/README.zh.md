@@ -49,11 +49,11 @@ dsh plugin --profile <profile> add 'github:TungLamC/dsh-plugins#main&path:/web-a
 - `codex`、`openai`、`gemini`、`exa`、`parallel`、`anysearch`：开关。
 - `codexModel`、`openaiModel`、`geminiModel`：模型 id，不写就是自动。
 
-本插件的 patch 把 `web.searchProvider` 设为 `web-access`。在 dsh 自带的"内置插件配置 → 网页搜索"里打开"启用新版 Web 搜索 API"，会把搜索换成 DeepSeek 的接口，本插件不再参与；关掉后恢复。
+本插件的 patch 把 `web.searchProvider` 设为 `web-access`。在插件页 dsh 自带的"网页搜索与获取"里，把"网页搜索提供方"换成别的，本插件就不再参与；选回 `web-access` 后恢复。
 
 ## 时间
 
-dsh 给一次 `web_search` 60 秒，一次最多 4 条搜索词，并发执行。本插件每条搜索词最多用 58 秒：
+dsh 给一次 `web_search` 60 秒，一次最多 10 条搜索词，并发执行。本插件每条搜索词最多用 58 秒：
 
 - 每个开着的免 key 档各留 8 秒；
 - 内置档共用剩下的时间：一档很快失败，下一档接着用剩下的；剩不到 10 秒就不再开始新的内置档。
@@ -68,11 +68,11 @@ dsh 给一次 `web_search` 60 秒，一次最多 4 条搜索词，并发执行�
 
 ## 依赖的 dsh 行为
 
-基于 dsh 0.2.1-rc.5，升级时核对：
+基于 dsh 0.4.0-rc.1，升级时核对：
 
 - **搜索后端接口**：`@deepseek-ai/dsh-web` 的 `ctx.web.registerSearchProvider`。请求只有 `query`、`maxResults`；`available()` 同步、不联网；dsh 按 `web.searchProvider` 选后端，不回退。
 - **报错**：用宿主那一份 `WebError`，所以 `@deepseek-ai/dsh-web` 是 peer 依赖。
-- **`web_search` 工具**（`dsh-tool-web`）：一次最多 4 条搜索词并发，`searchTimeoutMs` 60 秒（`dsh-base` 和 `dsh-web-app` 的 preset 里设置）。一条搜索词失败会中止同批其他的，所以只有所有档位都失败才报错。
+- **`web_search` 工具**（`dsh-tool-web`）：一次最多 10 条搜索词并发，`searchTimeoutMs` 60 秒（`dsh-base` 和 `dsh-web-app` 的 preset 里设置）。一条搜索词失败会中止同批其他的，所以只有所有档位都失败才报错。
 - **llm-pi-ai 的路由**：`providers.<路由>` 的 `apiKeyEnv`、`baseURL`、`headers`，登录记录 `llm-pi-ai/<路由>`（`api-key` 或 `grant`），以及取凭据的顺序。模型和推理档位从 `ctx.llm.listModels`、`ctx.llm.resolveModelInfo` 读。
 - **Codex 请求头**：照 pi-ai 发 Codex 请求的写法（`chatgpt-account-id`、`originator`、`OpenAI-Beta`）。
 - **设置页**：挂在插件页的 `plugins.bundle.config` 槽，用 dsh 的共享设置表单；dsh 不会按配置结构自动生成设置页。

@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-llm/types'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import {
   boundContextSummary,
@@ -81,7 +82,7 @@ declare module '@deepseek-ai/cordis' {
     nativeHarness: NativeHarness
   }
 }
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** A native turn no user message started (e.g. a finished background task). */
     'native-harness': { kind: 'native-harness' } & ContextFormed
@@ -328,7 +329,6 @@ export default class NativeHarness extends TypertRemoteService {
         const cwd = this.host.get('workingDirectory')?.get(session) ?? session.header.cwd ?? process.cwd()
         return this.modelOf(harness, cwd, this.settingsOf(harness, cwd, record?.harness === harness ? record.settings : {}))
       },
-      forked: (sessionId, harness, parentId) => this.runtime.forked(sessionId, harness, parentId),
       log,
     }
     if (config.agentLayer) {

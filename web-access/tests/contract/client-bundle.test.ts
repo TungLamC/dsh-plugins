@@ -56,6 +56,7 @@ function fakeContext() {
   const mounted: string[] = []
   const locales: string[] = []
   const forms: string[] = []
+  const services: string[] = []
   const live = new Map<Registration, true>()
   const disposers: (() => void)[] = []
   const remote = { searchModels: async () => ({ ok: true, value: { codex: [], openai: null, gemini: null } }) }
@@ -71,9 +72,9 @@ function fakeContext() {
       register: (options: Registration) => { live.set(options, true); return () => { live.delete(options) } },
     },
     effect: (execute: () => (() => void) | void) => { const dispose = execute(); if (dispose !== undefined) disposers.push(dispose) },
-    inject: (_keys: string[], callback: (child: unknown) => void) => { callback(ctx) },
+    inject: (keys: string[], callback: (child: unknown) => void) => { services.push(...keys); callback(ctx) },
   }
-  return { ctx, remote, mounted, locales, forms, live: () => [...live.keys()], stop: () => { for (const dispose of disposers.splice(0).reverse()) dispose() } }
+  return { ctx, remote, mounted, locales, forms, services, live: () => [...live.keys()], stop: () => { for (const dispose of disposers.splice(0).reverse()) dispose() } }
 }
 
 describe('lib/client.js', () => {
@@ -90,6 +91,7 @@ describe('lib/client.js', () => {
     const host = fakeContext()
     await exports.apply(host.ctx)
     expect(host.mounted).toEqual(['dsh-web-access'])
+    expect(host.services).toEqual(['remote:webAccess'])
     expect(host.locales).toEqual(['web-access'])
     expect(host.forms).toEqual(['web-access'])
     expect(FakeFormModel.fields).toEqual(['codex', 'openai', 'gemini', 'exa', 'parallel', 'anysearch', 'codexModel', 'openaiModel', 'geminiModel'])

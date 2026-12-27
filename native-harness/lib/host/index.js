@@ -331,7 +331,6 @@ let NativeHarness = (() => {
                     const cwd = this.host.get('workingDirectory')?.get(session) ?? session.header.cwd ?? process.cwd();
                     return this.modelOf(harness, cwd, this.settingsOf(harness, cwd, record?.harness === harness ? record.settings : {}));
                 },
-                forked: (sessionId, harness, parentId) => this.runtime.forked(sessionId, harness, parentId),
                 log,
             };
             if (config.agentLayer) {

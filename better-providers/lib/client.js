@@ -677,7 +677,7 @@ function registerCodexFast(ctx) {
 	const composer = ctx.inject([
 		"modelDirectories",
 		"sessions",
-		"remote.session"
+		"remote:session"
 	], (scope) => {
 		scope.effect(() => scope.slots.inject(SLOT, () => scope.slots.register({
 			name: SLOT,
@@ -757,19 +757,16 @@ function gateParts(presence, parts, composites = [], onError = (error) => {
 /**
 * When dsh's compaction (dsh-compaction-basic) condenses a conversation on a
 * model, with its default settings, which every agent preset of dsh's web app
-* runs with: at `floor(min(W × 0.8, W − O − 65,536))`, where W is the model's
-* context window and O the output cap dsh reserves for its requests (the cap the
-* route sets for the model, 0 when it sets none). The context card shows it beside
-* each window, and a window too small for compaction to work is refused.
+* runs with: at `floor(min(W × 0.9, W − 32,768))`, where W is the model's context
+* window. The context card shows it beside each window, and a window too small
+* for compaction to work is refused.
 */
-const THRESHOLD_RATIO = .8;
-const HEADROOM_TOKENS = 65536;
-const RETAIN_RATIO = .16;
-function compactionPoint(contextWindow, reservedOutput) {
-	const budget = contextWindow - reservedOutput - HEADROOM_TOKENS;
+const THRESHOLD_RATIO = .9;
+const HEADROOM_TOKENS = 32768;
+function compactionPoint(contextWindow) {
+	const budget = contextWindow - HEADROOM_TOKENS;
 	if (budget <= 0) return { ok: false };
 	const trigger = Math.floor(Math.min(contextWindow * THRESHOLD_RATIO, budget));
-	if (Math.floor((contextWindow - reservedOutput) * RETAIN_RATIO) >= trigger) return { ok: false };
 	return {
 		ok: true,
 		trigger,
@@ -829,7 +826,7 @@ function modelSummary(model, t) {
 		max: tokens(model.codex.maxWindow)
 	}) : t("context.codexFixed", { default: tokens(model.codex.defaultWindow) }));
 	else if (model.locked === "not-listed") lines.push(t("context.notListed"));
-	const point = compactionPoint(model.contextWindow, model.reservedOutput);
+	const point = compactionPoint(model.contextWindow);
 	if (point.ok) lines.push(t("context.compactsAt", {
 		trigger: tokens(point.trigger),
 		room: tokens(point.outputRoom)
@@ -883,7 +880,7 @@ function checkForm(view, model, form, t) {
 			contextWindow = typed;
 		}
 	}
-	const point = compactionPoint(contextWindow, model.reservedOutput);
+	const point = compactionPoint(contextWindow);
 	if (!point.ok) return {
 		ok: false,
 		error: t("context.error.tooSmall")
@@ -3485,11 +3482,11 @@ async function apply(ctx) {
 	await ctx.remote.$mount(MODELS_REMOTE);
 	await ctx.remote.$mount(CODEX_FAST_REMOTE);
 	ctx.inject([
-		"remote.betterProviders",
-		"remote.betterProvidersOauth",
-		"remote.betterProvidersQuota",
-		"remote.betterProvidersModels",
-		"remote.betterProvidersCodexFast"
+		"remote:betterProviders",
+		"remote:betterProvidersOauth",
+		"remote:betterProvidersQuota",
+		"remote:betterProvidersModels",
+		"remote:betterProvidersCodexFast"
 	], (child) => {
 		const presence = follow((signal) => child.remote.betterProviders.watchParts(signal));
 		child.effect(() => () => {

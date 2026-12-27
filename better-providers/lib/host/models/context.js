@@ -72,7 +72,6 @@ export function createContextService(deps) {
                         id: model.id,
                         name: model.name,
                         contextWindow: model.contextWindow,
-                        reservedOutput: model.reservedOutput,
                         windowSet: windowSet(state.profile, model.id),
                         ...codex === undefined ? {} : { codex },
                         ...locked === undefined ? {} : { locked },
@@ -110,7 +109,7 @@ export function createContextService(deps) {
                     throw new Refusal('window-locked', model.id);
                 if (change.contextWindow > (codex.maxWindow ?? codex.defaultWindow))
                     throw new Refusal('window-too-large', model.id);
-                if (!compactionPoint(change.contextWindow, model.reservedOutput).ok)
+                if (!compactionPoint(change.contextWindow).ok)
                     throw new Refusal('window-too-small', model.id);
                 target = change.contextWindow === installed ? 'unset' : change.contextWindow;
             }

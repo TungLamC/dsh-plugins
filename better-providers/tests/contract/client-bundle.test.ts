@@ -73,6 +73,7 @@ function fakeContext() {
   const live = new Map<Registration, true>()
   const disposers: (() => void)[] = []
   const directories: string[] = []
+  const injected: string[] = []
   const shared = {
     remote: {
       $mount: async (contribution: { package: string }) => { mounted.push(contribution.package); return async () => {} },
@@ -94,7 +95,8 @@ function fakeContext() {
   const scope = (owned: (() => void)[]): object => ({
     ...shared,
     effect: (execute: () => (() => void) | void) => { const dispose = execute(); if (dispose !== undefined) owned.push(dispose) },
-    inject: (_keys: string[], callback: (child: unknown) => void) => {
+    inject: (keys: string[], callback: (child: unknown) => void) => {
+      injected.push(...keys)
       const own: (() => void)[] = []
       const dispose = (): void => { for (const each of own.splice(0).reverse()) each() }
       owned.push(dispose)
@@ -103,7 +105,7 @@ function fakeContext() {
     },
   })
   const ctx = scope(disposers)
-  return { ctx, presence, mounted, directories, live: () => [...live.keys()], stop: () => { for (const dispose of disposers.splice(0).reverse()) dispose() } }
+  return { ctx, presence, mounted, directories, injected, live: () => [...live.keys()], stop: () => { for (const dispose of disposers.splice(0).reverse()) dispose() } }
 }
 
 const settle = async (): Promise<void> => { for (let i = 0; i < 10; i += 1) await Promise.resolve() }
@@ -148,6 +150,9 @@ describe('lib/client.js', () => {
     host.presence.push(parts({ codexFast: true }))
     await settle()
     expect(host.live().map(entry => entry.name)).toEqual(['conversation.input.right', 'plugins.row.config'])
+    // cordis names a service of the remote `remote:<namespace>`; the dotted form is only tolerated for now.
+    expect(host.injected).toEqual(expect.arrayContaining(['remote:betterProviders', 'remote:session']))
+    expect(host.injected.filter(key => key.includes('.'))).toEqual([])
 
     host.presence.push(parts({ models: true }))
     await settle()

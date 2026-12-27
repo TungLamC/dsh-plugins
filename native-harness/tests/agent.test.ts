@@ -593,6 +593,42 @@ test('stopping mid-call keeps what was streamed as an interrupted message', asyn
   }
 })
 
+test('wake runs input a stop left pending, without a new message, and does nothing when none is', async () => {
+  const w = await agentWorld((session, input, mode) => {
+    if (input.text !== 'long job') return reply((text) => `re: ${text}`)(session, input, mode)
+    session.onInterrupt = () => setTimeout(() => session.emit({ type: 'turn-end', turn: 't1', outcome: 'interrupted' }), 5)
+    session.emit({ type: 'turn-start', turn: 't1', origin: 'user', inputIds: [input.id] })
+  })
+  const users = () => shape(w.events).filter((line) => line.startsWith('user '))
+  try {
+    w.agent.wake()
+    await w.idle()
+    assert.deepEqual(w.statuses, [])
+
+    w.send('long job')
+    await settle()
+    w.send('queued')
+    w.agent.cancel({ kind: 'user' }, { keepInbox: true })
+    await w.idle()
+    assert.deepEqual(users(), ['user user "long job"'])
+    w.agent.wake()
+    await w.idle()
+    assert.deepEqual(users(), ['user user "long job"', 'user user "queued"'])
+    assert.deepEqual(texts(w.events), ['re: queued'])
+
+    // A wake while the stopped turn is still closing is kept until it has closed.
+    w.send('long job')
+    await settle()
+    w.send('queued again')
+    w.agent.cancel({ kind: 'user' }, { keepInbox: true })
+    w.agent.wake()
+    await w.idle()
+    assert.deepEqual(texts(w.events), ['re: queued', 're: queued again'])
+  } finally {
+    await w.close()
+  }
+})
+
 test('a native turn nobody sent input for opens a dsh turn without a message or trigger card', async () => {
   const w = await agentWorld(reply(() => 'started a background job'))
   try {

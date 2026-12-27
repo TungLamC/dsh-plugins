@@ -346,7 +346,7 @@ async function apply(ctx) {
 		en
 	}), `${NS}: dictionaries`);
 	await ctx.remote.$mount(WEB_ACCESS_REMOTE);
-	ctx.inject([`remote.${SERVICE}`], (child) => {
+	ctx.inject([`remote:${SERVICE}`], (child) => {
 		child.effect(() => registerSettings(child, child.remote.webAccess), `${NS}: settings`);
 	});
 }
