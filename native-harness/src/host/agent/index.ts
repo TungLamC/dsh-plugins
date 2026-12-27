@@ -15,6 +15,7 @@
  * - A scheduled task (dsh's Schedule delivers it with `followup`) reaches the
  *   harness as its instruction alone, after the `/native` lines the instruction
  *   leads with have run. One of them failing fails the turn and nothing is sent.
+ * - `wake` runs input that is already pending, such as what a stop kept.
  * - `cancel` interrupts the native turn and closes the dsh turn at once; the
  *   stopped native turn's remaining output is dropped, and new input waits
  *   until it has ended.
@@ -242,7 +243,7 @@ export class NativeAgent implements Agent {
     // lines: either stays pending and gets a turn of its own.
     const steerable = isForwardable(message.source) && nativeArgument(message) === undefined && !isScheduled(message.source)
     if (resolved === 'next-step' && wakeup && turn && !turn.abort.signal.aborted && steerable) void this.steerNow(turn, message)
-    if (wakeup) this.wake(afterStop)
+    if (wakeup) this.wakeDriver(afterStop)
   }
 
   followup(message: UserMessage): void {
@@ -255,6 +256,10 @@ export class NativeAgent implements Agent {
 
   inject(message: UserMessage): void {
     this.send(message, 'next-step', false)
+  }
+
+  wake(): void {
+    if (this.inbox.hasPending) this.wakeDriver(this.phase.kind === 'running' && this.phase.stopped)
   }
 
   cancel(cause: AgentCancelCause, options: CancelOptions = {}): void {
@@ -292,7 +297,7 @@ export class NativeAgent implements Agent {
       } finally {
         this.phase = { kind: 'idle' }
         const disposed = phase.abort.signal.aborted && causeOf(phase.abort.signal).kind === 'disposed'
-        if (!disposed && phase.wakeRequested && this.runnable()) this.wake()
+        if (!disposed && phase.wakeRequested && this.runnable()) this.wakeDriver()
         done.resolve()
       }
     })()
@@ -339,7 +344,11 @@ export class NativeAgent implements Agent {
     return this.inbox.nextTurn.length > 0 || this.inbox.nextStep.some((message) => !this.forwarded.has(message.id))
   }
 
-  private wake(afterStop = false): void {
+  /**
+   * Start the driver, or latch the wake for when the current activity ends.
+   * @param afterStop - the wake arrived after a stop, so the stopped driver goes on with it.
+   */
+  private wakeDriver(afterStop = false): void {
     if (this.lifetime.aborted) return
     const phase = this.phase
     if (phase.kind === 'idle') {
@@ -362,7 +371,7 @@ export class NativeAgent implements Agent {
       if (this.phase === phase) {
         this.setPhase({ kind: 'idle' })
         // Input that arrived as the driver finished still runs.
-        if (phase.wakeRequested && this.runnable()) this.wake()
+        if (phase.wakeRequested && this.runnable()) this.wakeDriver()
         else this.scheduleIdle()
       }
       done.resolve()

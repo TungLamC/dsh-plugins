@@ -110,7 +110,7 @@ export class NativeAgent {
         if (resolved === 'next-step' && wakeup && turn && !turn.abort.signal.aborted && steerable)
             void this.steerNow(turn, message);
         if (wakeup)
-            this.wake(afterStop);
+            this.wakeDriver(afterStop);
     }
     followup(message) {
         this.send(message, 'next-turn', true);
@@ -120,6 +120,10 @@ export class NativeAgent {
     }
     inject(message) {
         this.send(message, 'next-step', false);
+    }
+    wake() {
+        if (this.inbox.hasPending)
+            this.wakeDriver(this.phase.kind === 'running' && this.phase.stopped);
     }
     cancel(cause, options = {}) {
         try {
@@ -161,7 +165,7 @@ export class NativeAgent {
                 this.phase = { kind: 'idle' };
                 const disposed = phase.abort.signal.aborted && causeOf(phase.abort.signal).kind === 'disposed';
                 if (!disposed && phase.wakeRequested && this.runnable())
-                    this.wake();
+                    this.wakeDriver();
                 done.resolve();
             }
         })();
@@ -202,7 +206,11 @@ export class NativeAgent {
     runnable() {
         return this.inbox.nextTurn.length > 0 || this.inbox.nextStep.some((message) => !this.forwarded.has(message.id));
     }
-    wake(afterStop = false) {
+    /**
+     * Start the driver, or latch the wake for when the current activity ends.
+     * @param afterStop - the wake arrived after a stop, so the stopped driver goes on with it.
+     */
+    wakeDriver(afterStop = false) {
         if (this.lifetime.aborted)
             return;
         const phase = this.phase;
@@ -227,7 +235,7 @@ export class NativeAgent {
                 this.setPhase({ kind: 'idle' });
                 // Input that arrived as the driver finished still runs.
                 if (phase.wakeRequested && this.runnable())
-                    this.wake();
+                    this.wakeDriver();
                 else
                     this.scheduleIdle();
             }

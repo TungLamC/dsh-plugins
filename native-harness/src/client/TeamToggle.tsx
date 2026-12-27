@@ -6,6 +6,8 @@
  * public parts with the same behaviour: hidden for subagent sessions and without
  * agent-team; disabled while locked, saving, or before the model selection is known;
  * turning it off after the session has used a model asks first; no optimistic update.
+ * Since dsh 0.4.0 dsh's switch also saves the choice as the default of new sessions; this one
+ * changes the current session only.
  */
 import { useState } from 'react'
 import { Button, IconInfoOutlineRegular, Modal, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'

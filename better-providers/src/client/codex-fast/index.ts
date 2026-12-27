@@ -24,7 +24,7 @@ export function registerCodexFast(ctx: Context): () => void {
   const support = follow<boolean>(signal => remote.watchSupport(signal))
   const supportSnapshot = { getSnapshot: () => support.get(), subscribe: support.subscribe }
   // directoryFor reads the session store and the session Remote through the caller's context.
-  const composer = ctx.inject(['modelDirectories', 'sessions', 'remote.session'], (scope) => {
+  const composer = ctx.inject(['modelDirectories', 'sessions', 'remote:session'], (scope) => {
     scope.effect(() => scope.slots.inject(SLOT, () => scope.slots.register({
       name: SLOT,
       id: ROW.codexFast,

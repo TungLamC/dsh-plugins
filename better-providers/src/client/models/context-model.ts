@@ -54,7 +54,7 @@ export function modelSummary(model: ModelContext, t: T): string[] {
   } else if (model.locked === 'not-listed') {
     lines.push(t('context.notListed'))
   }
-  const point = compactionPoint(model.contextWindow, model.reservedOutput)
+  const point = compactionPoint(model.contextWindow)
   if (point.ok) lines.push(t('context.compactsAt', { trigger: tokens(point.trigger), room: tokens(point.outputRoom) }))
   return lines
 }
@@ -101,7 +101,7 @@ export function checkForm(view: ContextView, model: ModelContext, form: ContextF
       contextWindow = typed
     }
   }
-  const point = compactionPoint(contextWindow, model.reservedOutput)
+  const point = compactionPoint(contextWindow)
   if (!point.ok) return { ok: false, error: t('context.error.tooSmall') }
   return { ok: true, ...change === undefined ? {} : { change }, contextWindow, trigger: point.trigger, outputRoom: point.outputRoom, longContext: contextWindow > LONG_CONTEXT }
 }

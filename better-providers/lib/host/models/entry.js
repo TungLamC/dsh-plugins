@@ -9,6 +9,7 @@
  */
 const RESPONSES = ['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode', 'supportsLongCacheRetention', 'promptCacheKeyMode'];
 const STRICT_MODE = ['supportsStrictMode'];
+const GOOGLE = ['supportsStrictMode', 'thinkingConfig', 'requiresToolCallId'];
 /**
  * The compatibility switches llm-pi-ai lets a profile set, by protocol; a protocol
  * absent here takes none. Mirrors llm-pi-ai's compat gates, which a contract test
@@ -31,8 +32,8 @@ export const OFFERED_COMPAT = {
         'supportsMidConvoSystemMessages', 'supportsMidConvoToolChanges',
     ],
     'bedrock-converse-stream': STRICT_MODE,
-    'google-generative-ai': STRICT_MODE,
-    'google-vertex': STRICT_MODE,
+    'google-generative-ai': GOOGLE,
+    'google-vertex': GOOGLE,
     'mistral-conversations': STRICT_MODE,
 };
 /** pi-ai's thinking levels, in escalation order. */

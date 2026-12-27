@@ -7,7 +7,7 @@ import type {
   ClientSessionContext,
   InputTriggerCandidate,
   InputTriggerSource,
-} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+} from '@deepseek-ai/dsh-client-input-trigger/client'
 import { HARNESS_NAMES, type CommandEntry, type HarnessId } from '../shared/types.ts'
 import { rankByName } from './rank-by-name.ts'
 import type { Translate } from './locales.ts'

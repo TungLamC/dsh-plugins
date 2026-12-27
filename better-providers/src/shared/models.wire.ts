@@ -133,8 +133,6 @@ export interface ModelContext {
   name: string
   /** The window dsh serves the model with. */
   contextWindow: number
-  /** The output cap dsh's compaction reserves for its requests; 0 when none is configured. */
-  reservedOutput: number
   /** The route's settings state the window themselves. */
   windowSet: boolean
   /** The window Codex uses by default and the largest it allows, when it lists the model. */

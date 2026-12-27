@@ -84,7 +84,7 @@ export default class BetterProvidersModels extends TypertRemoteService {
               // A model llm-pi-ai cannot describe is not one whose window can be set.
               const info = await ctx.llm.resolveModelInfo(provider, model.id, signal).catch(() => undefined)
               if (info?.context === undefined) continue
-              served.push({ id: model.id, name: model.name, contextWindow: info.context.contextWindow, reservedOutput: info.defaultMaxTokens ?? 0 })
+              served.push({ id: model.id, name: model.name, contextWindow: info.context.contextWindow })
             }
             return served
           },

@@ -92,6 +92,21 @@ test('Claude lists its default alias only when no other entry names the same mod
   assert.ok(!catalogOf({ models: [] }).modes.some((mode) => mode.id === 'dontAsk'))
 })
 
+test('Claude model names say the version their alias resolves to', async () => {
+  const { catalogOf } = await import('../src/host/harness/claude/index.ts')
+  const named = (displayName: string, resolvedModel?: string) =>
+    catalogOf({ models: [{ value: 'alias', displayName, ...(resolvedModel ? { resolvedModel } : {}) }] }).models.map(({ id, name }) => [id, name])[0]
+  assert.deepEqual(named('Opus', 'claude-opus-5-6'), ['alias', 'Opus 5.6'])
+  assert.deepEqual(named('Opus (1M context)', 'claude-opus-5-6[1m]'), ['alias', 'Opus 5.6 (1M context)'])
+  assert.deepEqual(named('Haiku', 'us.anthropic.claude-haiku-4-5-20251001-v1:0'), ['alias', 'Haiku 4.5'])
+  assert.deepEqual(named('Sonnet', 'claude-sonnet-4-20250514'), ['alias', 'Sonnet 4'])
+  // Nothing to add, or nowhere to add it.
+  assert.deepEqual(named('Opus 5.6', 'claude-opus-5-6'), ['alias', 'Opus 5.6'])
+  assert.deepEqual(named('Default (recommended)', 'claude-opus-5-6'), ['alias', 'Default (recommended)'])
+  assert.deepEqual(named('Opus', 'gateway-model'), ['alias', 'Opus'])
+  assert.deepEqual(named('Opus'), ['alias', 'Opus'])
+})
+
 test('Claude processes carry the configured entrypoint, never an inherited one', async () => {
   const { claudeEnvironment } = await import('../src/host/harness/claude/index.ts')
   const config = (Config as unknown as (value: unknown) => Config)({})

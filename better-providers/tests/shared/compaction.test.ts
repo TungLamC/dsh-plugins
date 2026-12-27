@@ -3,18 +3,13 @@ import { compactionPoint } from '../../src/shared/compaction.ts'
 
 describe('compaction point', () => {
   it('compacts where compaction-basic does with its defaults', () => {
-    expect(compactionPoint(272_000, 0)).toEqual({ ok: true, trigger: 206_464, outputRoom: 65_536 })
-    expect(compactionPoint(500_000, 0)).toEqual({ ok: true, trigger: 400_000, outputRoom: 100_000 })
-    expect(compactionPoint(872_000, 0)).toEqual({ ok: true, trigger: 697_600, outputRoom: 174_400 })
+    expect(compactionPoint(272_000)).toEqual({ ok: true, trigger: 239_232, outputRoom: 32_768 })
+    expect(compactionPoint(500_000)).toEqual({ ok: true, trigger: 450_000, outputRoom: 50_000 })
+    expect(compactionPoint(872_000)).toEqual({ ok: true, trigger: 784_800, outputRoom: 87_200 })
   })
 
-  it('takes an output cap the route configures off the window', () => {
-    expect(compactionPoint(272_000, 128_000)).toMatchObject({ ok: true, trigger: 78_464 })
-  })
-
-  it('refuses a window compaction-basic would refuse when it first uses the model', () => {
-    expect(compactionPoint(60_000, 0)).toEqual({ ok: false })
-    expect(compactionPoint(78_000, 0)).toEqual({ ok: false })
-    expect(compactionPoint(100_000, 0)).toMatchObject({ ok: true })
+  it('refuses a window compaction-basic cannot compact on', () => {
+    expect(compactionPoint(32_768)).toEqual({ ok: false })
+    expect(compactionPoint(32_769)).toMatchObject({ ok: true })
   })
 })

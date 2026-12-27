@@ -49,11 +49,11 @@ The settings live in the `web-access` row of the profile's `cordis.patch.yml` an
 - `codex`, `openai`, `gemini`, `exa`, `parallel`, `anysearch`: the switches.
 - `codexModel`, `openaiModel`, `geminiModel`: model ids; unset is automatic.
 
-The plugin's patch sets `web.searchProvider` to `web-access`. Turning on "Use the new Web Search API" in dsh's own Built-in plugin settings → Web search switches search to DeepSeek's API, leaving this plugin out; turning it off brings it back.
+The plugin's patch sets `web.searchProvider` to `web-access`. Choosing another provider under "Web search provider" on dsh's own Web search and fetch page (Plugins page) leaves this plugin out; choosing `web-access` there brings it back.
 
 ## Time
 
-dsh gives one `web_search` call 60 seconds, for up to 4 queries run at once. This plugin spends at most 58 seconds on a query:
+dsh gives one `web_search` call 60 seconds, for up to 10 queries run at once. This plugin spends at most 58 seconds on a query:
 
 - every enabled keyless tier keeps 8 seconds;
 - the hosted tiers share the rest: one that fails fast leaves its time to the next, and no hosted tier starts with less than 10 seconds left.
@@ -68,11 +68,11 @@ The service requests and the reading of their replies follow [pi-web-access](htt
 
 ## dsh behaviour this relies on
 
-Built against dsh 0.2.1-rc.5; check these when upgrading:
+Built against dsh 0.4.0-rc.1; check these when upgrading:
 
 - **The search provider seam**: `ctx.web.registerSearchProvider` of `@deepseek-ai/dsh-web`. A request carries only `query` and `maxResults`; `available()` is synchronous and offline; dsh picks the provider `web.searchProvider` names and does not fall back.
 - **Errors**: thrown as the host's own `WebError`, so `@deepseek-ai/dsh-web` is a peer dependency.
-- **The `web_search` tool** (`dsh-tool-web`): up to 4 queries at once, `searchTimeoutMs` 60 seconds (set in the presets of `dsh-base` and `dsh-web-app`). One failed query aborts the rest of its batch, so the provider fails only when every tier did.
+- **The `web_search` tool** (`dsh-tool-web`): up to 10 queries at once, `searchTimeoutMs` 60 seconds (set in the presets of `dsh-base` and `dsh-web-app`). One failed query aborts the rest of its batch, so the provider fails only when every tier did.
 - **llm-pi-ai's routes**: `apiKeyEnv`, `baseURL` and `headers` of `providers.<route>`, the sign-in record `llm-pi-ai/<route>` (`api-key` or `grant`), and the order credentials resolve in. Models and reasoning efforts are read through `ctx.llm.listModels` and `ctx.llm.resolveModelInfo`.
 - **Codex request headers**: as pi-ai sends Codex requests (`chatgpt-account-id`, `originator`, `OpenAI-Beta`).
 - **The settings page**: the Plugins page's `plugins.bundle.config` slot and dsh's shared settings form; dsh generates no page from a config schema.

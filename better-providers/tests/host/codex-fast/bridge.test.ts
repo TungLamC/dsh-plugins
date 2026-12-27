@@ -251,11 +251,11 @@ describe('installPriorityBridge', () => {
 })
 
 describe('untestedPiAi', () => {
-  it('admits the tested release', () => {
-    expect(['1.9.0', '1.9.0-beta.1'].map(untestedPiAi)).toEqual([false, false])
+  it('admits the tested releases and those between them', () => {
+    expect(['1.11.0', '1.11.3', '1.12.0', '1.12.0-beta.1'].map(untestedPiAi)).toEqual([false, false, false, false])
   })
 
   it('flags releases outside them and versions it cannot read', () => {
-    expect(['1.8.0', '1.9.1', '2.0.0', 'next'].map(untestedPiAi)).toEqual([true, true, true, true])
+    expect(['1.10.0', '1.12.1', '2.0.0', 'next'].map(untestedPiAi)).toEqual([true, true, true, true])
   })
 })

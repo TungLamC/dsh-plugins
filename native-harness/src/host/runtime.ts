@@ -101,11 +101,6 @@ export class SessionRuntime {
     await Promise.allSettled([...this.sessions.keys()].map((id) => this.close(id)))
   }
 
-  /** Remember the session a fork came from, for the first open to fork its native conversation. */
-  async forked(sessionId: string, harness: HarnessId, parentId: string): Promise<void> {
-    await this.deps.store.update(sessionId, (record) => ({ ...baseFor(record, harness), forkedFrom: parentId }))
-  }
-
   async saveRef(sessionId: string, harness: HarnessId, ref: NativeRef): Promise<void> {
     await this.deps.store.update(sessionId, (record) => ({ ...baseFor(record, harness), ref }))
   }
@@ -227,7 +222,8 @@ export class SessionRuntime {
 
   /**
    * A checkpoint written before checkpoints kept their message id, found in the parent's record by seq.
-   * dsh names the parent in the header of a side conversation, or to the factory (`forked`).
+   * dsh names the parent in the header of a subagent or side conversation; an earlier version of this
+   * plugin also recorded it (`forkedFrom`).
    */
   private async parentCheckpoint(
     named: string | undefined,

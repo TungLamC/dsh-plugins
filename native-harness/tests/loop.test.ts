@@ -73,7 +73,8 @@ async function factory(options: { cuts: boolean } = { cuts: false }) {
   await ctx.plugin(SessionData)
   for (const plugin of [Projection, SystemPrompt, Tools, Agents, TokenMeter]) await ctx.plugin(plugin)
   await ctx.plugin(NativeRegistry)
-  await ctx.plugin(NativeAwareLoop)
+  const loop = ctx.plugin(NativeAwareLoop)
+  await loop
   await ctx.plugin(TodoTool, { allowParallelInProgress: true })
   const harness = new FakeHarness('codex', { models: [], modes: [], commands: [] }, reply(options.cuts))
   const store = memoryStore()
@@ -81,13 +82,10 @@ async function factory(options: { cuts: boolean } = { cuts: false }) {
     const view = ctx.agents.get(SessionId(sessionId))!.session.readonlyView()
     return [...(await view.readEvents(SessionLogOffset(from), SessionLogOffset(to)))]
   })
-  /** Each fork the factory was told the parent of: child, harness, parent. */
-  const forks: string[][] = []
   const driver: NativeDriver = {
     harnessOf: (preset) => harnessOfPreset(preset),
     deps: () => testDeps(harness, runtime, { committed: [], selected: [] }),
     model: async () => undefined,
-    forked: async (...named) => void forks.push(named),
     log: () => {},
   }
   const detach = (ctx.agentLoop as unknown as NativeAwareLoop).attach(driver)
@@ -99,7 +97,8 @@ async function factory(options: { cuts: boolean } = { cuts: false }) {
   })
   return {
     ctx,
-    forks,
+    /** The factory's own fiber. */
+    loop,
     store,
     /** What the native session of a dsh session was opened from. */
     originOf: (id: SessionId) => harness.sessions.find((session) => session.request.dshSessionId === id)?.request.origin,
@@ -143,7 +142,7 @@ async function fork(w: Awaited<ReturnType<typeof factory>>, parent: AgentHandle)
   const source = parent.agent.session.readonlyView()
   const at = (await source.readEvents()).findLast((event) => event.type === 'turn/end')!.seq
   const child = await source.fork(newId(), { at, meta: { agentPreset: 'codex-native' } })
-  return w.ctx.agents.createFromData(child, { mode: 'create' })
+  return w.ctx.agents.createFromData(child)
 }
 
 test('a fork handed over as data, the way dsh forks a session, continues the native conversation of the turn it inherited', async () => {
@@ -157,8 +156,7 @@ test('a fork handed over as data, the way dsh forks a session, continues the nat
   assert.equal(w.ctx.agents.turnBoundaryOf(forked.agent.session).lastTurn, 1)
   await turn(forked, 'two')
 
-  // Neither the data nor the factory names the parent: the answer the child inherited does.
-  assert.deepEqual(w.forks, [])
+  // Nothing names the parent: the answer the child inherited leads to its native conversation.
   const cut = w.store.records.get(parent.agent.id)!.checkpoints[0]!.cut
   assert.deepEqual(cut.ref, threadOf(parent.agent.id))
   assert.deepEqual(w.originOf(forked.agent.id), { kind: 'fork', cut })
@@ -208,7 +206,8 @@ const reshaped = (held: unknown) =>
 test('a dsh whose agent loop has no factory field to replace fails the loop at startup instead of running every session on dsh\'s loop', async () => {
   const cases: [held: unknown, said: RegExp][] = [
     [undefined, /`factory` field of @deepseek-ai\/dsh-agent-loop.*the field is undefined/],
-    [{ createAgent: async () => {}, resume: async () => {} }, /`factory` field of @deepseek-ai\/dsh-agent-loop.*the field lacks createFromData/],
+    // The shape before dsh 0.4.0.
+    [{ createAgent: async () => {}, resume: async () => {}, createFromData: async () => {} }, /`factory` field of @deepseek-ai\/dsh-agent-loop.*the field lacks start/],
   ]
   for (const [held, said] of cases) {
     const ctx = new Context()
@@ -225,7 +224,72 @@ test('a dsh whose agent loop has no factory field to replace fails the loop at s
 test('data of another preset handed to the factory stays on dsh\'s loop', async () => {
   const w = await factory()
   const data = await w.ctx.sessionData.create(newId(), { cwd: process.cwd() })
-  const handle = await w.ctx.agents.createFromData(data, { mode: 'create' })
+  const handle = await w.ctx.agents.createFromData(data)
   assert.ok(!(handle.agent instanceof NativeAgent))
   await handle.dispose()
+})
+
+/** Hold back the writers `open` returns for write until `release`, as slow storage does; `closed` counts the ones closed again. */
+function slowWriters(ctx: Context) {
+  const gate = Promise.withResolvers<void>()
+  const reached = Promise.withResolvers<void>()
+  const seen = { closed: 0 }
+  const persistence = ctx.sessionPersistence
+  const open = persistence.open.bind(persistence)
+  persistence.open = async (id, access, options) => {
+    if (access !== 'write') return open(id, access, options)
+    // Storage that does not watch the signal: the writer still arrives after a cancellation.
+    const handle = await open(id, access)
+    const close = handle.close.bind(handle)
+    handle.close = async () => {
+      seen.closed++
+      await close()
+    }
+    reached.resolve()
+    await gate.promise
+    return handle
+  }
+  return { reached: reached.promise, seen, release: () => gate.resolve(), restore: () => void (persistence.open = open) }
+}
+
+test('a resume cancelled while it waits for the writer fails at once, and the late writer is closed', async () => {
+  const w = await factory()
+  const id = newId()
+  const created = await w.ctx.agents.create({ sessionId: id, meta: NATIVE })
+  await turn(created, 'one')
+  await created.dispose()
+
+  const slow = slowWriters(w.ctx)
+  const cancel = new AbortController()
+  const resuming = w.ctx.agents.resume({ resumeSessionId: id, signal: cancel.signal })
+  const refused = assert.rejects(resuming, /changed my mind/)
+  await slow.reached
+  cancel.abort(new Error('changed my mind'))
+  await refused
+  assert.equal(slow.seen.closed, 0)
+  slow.release()
+  await settle(20)
+  assert.equal(slow.seen.closed, 1)
+  slow.restore()
+
+  // The writer was given back, so the session opens again.
+  const resumed = await w.ctx.agents.resume({ resumeSessionId: id })
+  assert.ok(resumed.agent instanceof NativeAgent)
+  await resumed.dispose()
+})
+
+test('unloading the loop cancels a native start that waits for its writer', async () => {
+  const w = await factory()
+  const id = newId()
+  const created = await w.ctx.agents.create({ sessionId: id, meta: NATIVE })
+  await turn(created, 'one')
+  await created.dispose()
+  const slow = slowWriters(w.ctx)
+  const refused = assert.rejects(w.ctx.agents.resume({ resumeSessionId: id }), /agent loop is not active/)
+  await slow.reached
+  await w.loop.dispose()
+  await refused
+  slow.release()
+  await settle(20)
+  assert.equal(slow.seen.closed, 1)
 })

@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type {} from '@deepseek-ai/dsh-client-input-trigger/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -104,7 +104,7 @@ function teamPort(ctx: Context): Observed<TeamPort | null> {
     value = next
     for (const listener of listeners) listener()
   }
-  ctx.inject(['remote.agentTeams'], (scope) => {
+  ctx.inject(['remote:agentTeams'], (scope) => {
     const remote = scope.remote as unknown as {
       agentTeams: { setEnabled(sessionId: string, enabled: boolean): Promise<RemoteResult<void>> }
     }
@@ -158,7 +158,7 @@ export async function apply(ctx: Context): Promise<void> {
   )
   await ctx.remote.$mount(REMOTE)
   // The new-session mode chip: a pick of another engine opens a session created with that mode.
-  ctx.inject(['uiWorkspace', 'remote.agentPresets'], (scope) => {
+  ctx.inject(['uiWorkspace', 'remote:agentPresets'], (scope) => {
     const modes = createModes(scope, (agentPreset) => scope.uiWorkspace.startSession(undefined, { agentPreset }))
     scope.slots.inject('conversation.hero.agentPreset', () =>
       scope.slots.register(
@@ -167,7 +167,7 @@ export async function apply(ctx: Context): Promise<void> {
       ),
     )
   })
-  ctx.inject(['remote.nativeHarness', 'remote.permissionPresets', 'remote.session'], (child) => {
+  ctx.inject(['remote:nativeHarness', 'remote:permissionPresets', 'remote:session'], (child) => {
     const actions = nativeActions(child.remote.nativeHarness)
     const harnessOf = (sessionId: string) =>
       harnessOfPreset(child.sessions.list.getSnapshot().byId[sessionId as SessionId]?.projectionValues?.agentPreset)

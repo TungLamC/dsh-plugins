@@ -119,6 +119,18 @@ async function baseOptions(config, cwd, sessionId, endpoint) {
     const { env, upstream } = await environment(config, sessionId, endpoint);
     return { options: { cwd, pathToClaudeCodeExecutable: config.command, env, includePartialMessages: true }, ...(upstream ? { upstream } : {}) };
 }
+/**
+ * The display name with the version its alias resolves to: `Opus` on
+ * `claude-opus-5-6` reads `Opus 5.6`. Left alone when the id names no version,
+ * or the name lacks the model family or already has a version after it.
+ */
+function versionedName(name, resolved) {
+    const [, family, major, minor] = /claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(resolved) ?? [];
+    if (!family || !major)
+        return name;
+    const version = minor ? `${major}.${minor}` : major;
+    return name.replace(new RegExp(`\\b${family}\\b(?!\\s*\\d)`, 'i'), (match) => `${match} ${version}`);
+}
 /** The `default` alias is listed only when no other entry names the model it resolves to. */
 export function catalogOf(init) {
     const entries = list(init.models).map(object);
@@ -132,7 +144,7 @@ export function catalogOf(init) {
         return [
             {
                 id,
-                name: text(model.displayName) || id,
+                name: versionedName(text(model.displayName) || id, text(model.resolvedModel)),
                 ...(text(model.description) ? { description: text(model.description) } : {}),
                 efforts: list(model.supportedEffortLevels).map((effort) => ({ id: text(effort), name: text(effort) })),
                 image: true,

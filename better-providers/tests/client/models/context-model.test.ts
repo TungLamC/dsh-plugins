@@ -6,11 +6,11 @@ import { canRaise, checkForm, contextEffect, contextNotes, initialForm, modelSum
 const t = ((key: string, params?: Record<string, unknown>) => params === undefined ? key : `${key} ${JSON.stringify(params)}`) as unknown as TranslateNS<'better-providers-models'>
 
 const astra: ModelContext = {
-  id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', contextWindow: 272_000, reservedOutput: 0, windowSet: true,
+  id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', contextWindow: 272_000, windowSet: true,
   codex: { defaultWindow: 272_000, maxWindow: 872_000 },
 }
 const fixed: ModelContext = {
-  id: 'gpt-5.5', name: 'GPT-5.5', contextWindow: 272_000, reservedOutput: 0, windowSet: false,
+  id: 'gpt-5.5', name: 'GPT-5.5', contextWindow: 272_000, windowSet: false,
   codex: { defaultWindow: 272_000, maxWindow: 272_000 }, locked: 'fixed',
 }
 
@@ -24,7 +24,7 @@ const view: ContextView = {
 
 describe('tokens', () => {
   it('reads as people count them', () => {
-    expect([tokens(272_000), tokens(206_464), tokens(1_050_000), tokens(900)]).toEqual(['272k', '206.5k', '1.05M', '900'])
+    expect([tokens(272_000), tokens(239_232), tokens(1_050_000), tokens(900)]).toEqual(['272k', '239.2k', '1.05M', '900'])
   })
 })
 
@@ -39,7 +39,7 @@ describe('context notes and summaries', () => {
   it('shows what Codex allows and when dsh compacts', () => {
     expect(modelSummary(astra, t)).toEqual([
       'context.codexRange {"default":"272k","max":"872k"}',
-      'context.compactsAt {"trigger":"206.5k","room":"65.5k"}',
+      'context.compactsAt {"trigger":"239.2k","room":"32.8k"}',
     ])
     expect(modelSummary(fixed, t)[0]).toBe('context.codexFixed {"default":"272k"}')
   })
@@ -57,8 +57,8 @@ describe('checkForm', () => {
       ok: true,
       change: { model: 'gpt-6.3-astra', contextWindow: 872_000, revision: 7 },
       contextWindow: 872_000,
-      trigger: 697_600,
-      outputRoom: 174_400,
+      trigger: 784_800,
+      outputRoom: 87_200,
       longContext: true,
     })
     const untouched = checkForm(view, astra, initialForm(astra), t)
@@ -76,7 +76,7 @@ describe('checkForm', () => {
       return checked.ok ? undefined : checked.error
     }
     expect(error(astra, '900000')).toBe('context.error.tooLarge {"max":"872k"}')
-    expect(error(astra, '60000')).toBe('context.error.tooSmall')
+    expect(error(astra, '30000')).toBe('context.error.tooSmall')
     expect(error(fixed, '300000')).toBe('context.error.locked')
     expect(error(astra, 'lots')).toBe('context.error.window')
   })

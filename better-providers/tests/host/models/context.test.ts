@@ -10,9 +10,9 @@ const signal = new AbortController().signal
 
 /** dsh serves 6.3 Astra (refreshed in, not in the installed catalog), 6.2 Sol and 6 Astra. */
 const SERVED: ServedModel[] = [
-  { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', contextWindow: 272_000, reservedOutput: 0 },
-  { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', contextWindow: 500_000, reservedOutput: 0 },
-  { id: 'gpt-6-astra', name: 'GPT-6 Astra', contextWindow: 272_000, reservedOutput: 0 },
+  { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', contextWindow: 272_000 },
+  { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', contextWindow: 500_000 },
+  { id: 'gpt-6-astra', name: 'GPT-6 Astra', contextWindow: 272_000 },
 ]
 
 const installed: InstalledCatalog = {
@@ -68,9 +68,9 @@ describe('context view', () => {
       revision: 3,
       firstWrite: false,
       models: [
-        { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', contextWindow: 272_000, reservedOutput: 0, windowSet: true, codex: CODEX['gpt-6.3-astra'] },
-        { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', contextWindow: 500_000, reservedOutput: 0, windowSet: false, codex: CODEX['gpt-6.2-sol'] },
-        { id: 'gpt-6-astra', name: 'GPT-6 Astra', contextWindow: 272_000, reservedOutput: 0, windowSet: false, codex: CODEX['gpt-6-astra'], locked: 'fixed' },
+        { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', contextWindow: 272_000, windowSet: true, codex: CODEX['gpt-6.3-astra'] },
+        { id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', contextWindow: 500_000, windowSet: false, codex: CODEX['gpt-6.2-sol'] },
+        { id: 'gpt-6-astra', name: 'GPT-6 Astra', contextWindow: 272_000, windowSet: false, codex: CODEX['gpt-6-astra'], locked: 'fixed' },
       ],
     })
   })
@@ -114,7 +114,7 @@ describe('context change', () => {
 
   it('refuses a window Codex does not allow, one too small to compact, or one set without its limits', async () => {
     expect(await refusal(setup().service.change(ROUTE, { model: 'gpt-6-astra', contextWindow: 300_000, revision: 3 }, signal))).toBe('window-too-large')
-    expect(await refusal(setup().service.change(ROUTE, { model: 'gpt-6.2-sol', contextWindow: 60_000, revision: 3 }, signal))).toBe('window-too-small')
+    expect(await refusal(setup().service.change(ROUTE, { model: 'gpt-6.2-sol', contextWindow: 30_000, revision: 3 }, signal))).toBe('window-too-small')
     expect(await refusal(setup({ limits: { status: 'failed', reason: 'unreachable' } }).service.change(ROUTE, { model: 'gpt-6.2-sol', contextWindow: 600_000, revision: 3 }, signal))).toBe('limits-unknown')
     const unlisted = setup({ limits: { status: 'read', limits: { clientVersion: '0.177.4', models: new Map() } } })
     expect(await refusal(unlisted.service.change(ROUTE, { model: 'gpt-6.2-sol', contextWindow: 600_000, revision: 3 }, signal))).toBe('window-locked')

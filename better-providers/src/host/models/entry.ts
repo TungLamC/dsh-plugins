@@ -14,6 +14,7 @@ import type { CatalogModel } from './sync.ts'
 
 const RESPONSES = ['supportsDeveloperRole', 'supportsMaxOutputTokens', 'supportsStrictMode', 'supportsLongCacheRetention', 'promptCacheKeyMode'] as const
 const STRICT_MODE = ['supportsStrictMode'] as const
+const GOOGLE = ['supportsStrictMode', 'thinkingConfig', 'requiresToolCallId'] as const
 
 /**
  * The compatibility switches llm-pi-ai lets a profile set, by protocol; a protocol
@@ -37,8 +38,8 @@ export const OFFERED_COMPAT: Readonly<Partial<Record<string, readonly string[]>>
     'supportsMidConvoSystemMessages', 'supportsMidConvoToolChanges',
   ],
   'bedrock-converse-stream': STRICT_MODE,
-  'google-generative-ai': STRICT_MODE,
-  'google-vertex': STRICT_MODE,
+  'google-generative-ai': GOOGLE,
+  'google-vertex': GOOGLE,
   'mistral-conversations': STRICT_MODE,
 }
 

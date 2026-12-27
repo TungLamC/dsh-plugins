@@ -63,7 +63,7 @@ test('the remembered directory follows the latest open', async () => {
   assert.equal(store.records.get('session-x')?.cwd, '/project')
 })
 
-test('a fork whose header names no parent (dsh 0.2.3) forks from the parent the factory recorded', async () => {
+test('a fork whose header names no parent forks from the parent an earlier version recorded', async () => {
   const { FakeHarness } = await import('../src/host/harness/fake.ts')
   const { memoryStore, emptyRecord } = await import('../src/host/store.ts')
   const store = memoryStore()
@@ -80,7 +80,7 @@ test('a fork whose header names no parent (dsh 0.2.3) forks from the parent the 
     cwd: async () => '/tmp',
   })
   const child = { id: 'session-child', session: { header: { isSeeded: true, cwd: '/tmp' }, inheritedEventCount: 13 } } as unknown as Agent
-  await runtime.forked('session-child', 'codex', 'session-parent')
+  await store.update('session-child', () => ({ ...emptyRecord('codex'), forkedFrom: 'session-parent' }))
   const opened = await runtime.session(child, 'codex', new AbortController().signal)
   assert.deepEqual((opened.native as unknown as { request: { origin: unknown } }).request.origin, { kind: 'fork', cut: { ref, at: 'turn-1' } })
 })
