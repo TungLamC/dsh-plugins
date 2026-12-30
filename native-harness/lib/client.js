@@ -493,6 +493,7 @@ const en = {
 	fastOn: "Fast mode is on; click to turn it off",
 	fastFailed: "Could not save",
 	modeHint: "Choose what runs the new task",
+	modeChoose: "Choose a mode",
 	modeMenu: "Agent mode",
 	modeGroupDsh: "DeepSeek Harness",
 	modeGroupNative: "Local harnesses",
@@ -621,6 +622,7 @@ const zh = {
 	fastOn: "快速模式已开启，点击关闭",
 	fastFailed: "保存失败",
 	modeHint: "选择新任务由谁来跑",
+	modeChoose: "选择模式",
 	modeMenu: "Agent 模式",
 	modeGroupDsh: "DeepSeek Harness",
 	modeGroupNative: "本机 Harness",
@@ -2684,21 +2686,24 @@ function keepBlankModes(sessions) {
 // src/client/modes.ts
 /** The same kind runs on the same engine: dsh's loop, or one particular harness. */
 const sameKind = (a, b) => harnessOfPreset(a) === harnessOfPreset(b);
-/** Built-in presets publish no display copy; dsh's own locale names them (`presetDisplayText` in dsh-agent-preset-registry). */
-const BUILT_IN = {
-	standard: ["presetStandardName", "presetStandardDescription"],
-	ptc: ["presetPtcName", "presetPtcDescription"],
-	minimal: ["presetMinimalName", "presetMinimalDescription"],
-	cordis: ["presetCordisName", "presetCordisDescription"]
-};
-/** Shipped presets dsh shows only with the developer tools preference on. */
-const DEVELOPER_ONLY = /* @__PURE__ */ new Set(["ptc", "minimal"]);
+/**
+* Built-in presets publish no display copy; dsh's own locale names them
+* (`presetDisplayText` in dsh-agent-preset-registry). Keys dsh drops fail the type check.
+*/
+const BUILT_IN = /* @__PURE__ */ new Map([
+	["standard", ["presetStandardName", "presetStandardDescription"]],
+	["chat", ["presetChatName", "presetChatDescription"]],
+	["ptc", ["presetAgentName", "presetAgentDescription"]],
+	["minimal", ["presetMinimalName", "presetMinimalDescription"]]
+]);
+const CHAT = "chat";
 function createModes(ctx, startSession) {
-	const remote = ctx.remote.agentPresets;
-	const sessions = ctx.sessions.list;
-	const builtIn = (key) => ctx.locale.bind("settings.agentPreset")(key);
-	const developer = ctx.get("configForms")?.developerTools?.enabled;
-	let roster = [];
+	const page = ctx;
+	const remote = page.remote.agentPresets;
+	const sessions = page.sessions.list;
+	const builtIn = (key) => page.locale.bind("settings.agentPreset")(key);
+	let chat;
+	let roster = { presets: [] };
 	let state = {
 		options: [],
 		fallback: ""
@@ -2712,34 +2717,44 @@ function createModes(ctx, startSession) {
 		};
 		for (const listener of listeners) listener();
 	};
+	const optionOf = (preset) => {
+		const keys = preset.name === void 0 ? BUILT_IN.get(preset.id) : void 0;
+		const name = keys ? builtIn(keys[0]) : preset.name ?? preset.id;
+		const description = keys ? builtIn(keys[1]) : preset.description;
+		const harness = harnessOfPreset(preset.id);
+		return {
+			id: preset.id,
+			name,
+			...description ? { description } : {},
+			...harness ? { harness } : {}
+		};
+	};
 	const project = () => {
-		const showAll = developer?.getSnapshot() ?? true;
-		const options = roster.filter((preset) => preset.broken === void 0).filter((preset) => showAll || preset.name !== void 0 || !DEVELOPER_ONLY.has(preset.id)).map((preset) => {
-			const keys = preset.name === void 0 ? BUILT_IN[preset.id] : void 0;
-			const name = keys ? builtIn(keys[0]) : preset.name ?? preset.id;
-			const description = keys ? builtIn(keys[1]) : preset.description;
-			const harness = harnessOfPreset(preset.id);
-			return {
-				id: preset.id,
-				name,
-				...description ? { description } : {},
-				...harness ? { harness } : {}
-			};
-		});
-		const fallback = roster.find((preset) => preset.isDefault)?.id ?? roster[0]?.id ?? "";
+		const { presets, legacyEnabled, legacyIds } = roster;
+		const hidden = presets.find((preset) => preset.id === CHAT && preset.name === void 0 && !preset.isDefault && chat?.getSnapshot().value?.chatEnabled !== true);
+		const options = presets.filter((preset) => preset !== hidden && preset.broken === void 0).map(optionOf);
+		const fallback = presets.find((preset) => preset.isDefault)?.id ?? "";
+		const { staged } = state;
+		const withdrawn = staged !== void 0 && (hidden && staged === CHAT || legacyEnabled === false && legacyIds?.includes(staged));
 		publish({
 			options,
-			fallback
+			fallback,
+			...withdrawn ? { staged: void 0 } : {}
 		});
+	};
+	const display = (id) => {
+		const { presets, unavailable } = roster;
+		const source = presets.find((preset) => preset.id === id) ?? (unavailable && Object.hasOwn(unavailable, id) ? unavailable[id] : void 0);
+		return optionOf(source ?? { id });
 	};
 	const load = () => {
 		const mine = ++generation;
 		remote.list().then((result) => {
 			if (mine !== generation) return;
 			if (!result.ok) {
-				roster = [];
+				roster = { presets: [] };
 				if (result.error.code !== "gateway/invocation-unavailable") publish({ error: result.error.message });
-			} else roster = result.value.presets;
+			} else roster = result.value;
 			project();
 		}).catch((error) => {
 			if (mine === generation) publish({ error: error instanceof Error ? error.message : String(error) });
@@ -2777,13 +2792,24 @@ function createModes(ctx, startSession) {
 		if (sessions.getSnapshot().byId[sessionId]?.blank !== true) return;
 		choose(sessionId, staged).then((failure) => {
 			if (failure) publish({ error: failure });
-		});
+		}, (error) => publish({ error: error instanceof Error ? error.message : String(error) }));
 	};
-	ctx.on("connection/reset", load);
-	ctx.effect(() => ctx.remote.$on("settings/document-updated", (ns) => {
+	page.on("connection/reset", load);
+	ctx.effect(() => page.remote.$on("settings/document-updated", (ns) => {
 		if (ns === "agent-preset-registry") load();
 	}));
-	if (developer) ctx.effect(() => developer.subscribe(project));
+	ctx.inject(["configForms"], (scope) => {
+		const form = scope.configForms.get("ui-agent-preset");
+		chat = form;
+		scope.effect(() => {
+			const off = form.subscribe(project);
+			return () => {
+				off();
+				chat = void 0;
+			};
+		});
+		project();
+	});
 	return {
 		subscribe(listener) {
 			listeners.add(listener);
@@ -2791,6 +2817,7 @@ function createModes(ctx, startSession) {
 		},
 		getSnapshot: () => state,
 		load,
+		display,
 		choose,
 		settle
 	};
@@ -2869,7 +2896,7 @@ function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainInfo, mo
 		blank
 	]);
 	const current = state.staged ?? listed ?? state.fallback;
-	const chosen = state.options.find((option) => option.id === current);
+	const chosen = current === "" ? void 0 : modes.display(current);
 	const groups = (0, react.useMemo)(() => [{
 		key: "dsh",
 		label: t("modeGroupDsh"),
@@ -2963,7 +2990,7 @@ function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainInfo, mo
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: "nh-mode-trigger-label",
-						children: chosen?.name ?? current
+						children: chosen?.name ?? t("modeChoose")
 					}),
 					busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, {
 						size: 12,

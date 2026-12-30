@@ -279,6 +279,8 @@ export default class NativeAwareLoop extends AgentLoop {
   /** The Agent a blank session runs must be the kind its preset wants. */
   private async reconcile(id: SessionId): Promise<void> {
     await this.swapping.get(id)
+    // Queued before the loop began to unload: its teardown disposes the Agent, and a swap could not listen any more.
+    if (!this.host.fiber.isLive) return
     const handle = this.handles.get(id)
     if (!handle) return
     const { agent } = handle
@@ -472,7 +474,7 @@ export default class NativeAwareLoop extends AgentLoop {
     }
     this.native.add(dispose)
     try {
-      ownerCtx.fiber.assertActive()
+      ownerCtx.fiber.assertLive()
       if (this.teardown.signal.aborted) throw new Error('agent loop is not active')
       if (callerSignal?.aborted) throw creationAborted(id, callerSignal.reason)
       const deps = driver.deps(harness)

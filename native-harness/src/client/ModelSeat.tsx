@@ -13,13 +13,8 @@ import type { Translate } from './locales.ts'
 import { ModelMenu, type MenuModelGroup, type MenuSelection } from './ModelMenu.tsx'
 import { providerIcon } from './ProviderIcon.tsx'
 import { hasUsedModel, TeamDisableDialog, teamMode, TeamToggle, type TeamPort } from './TeamToggle.tsx'
+import type { Observed } from './observed.ts'
 import { useView, type Views } from './views.ts'
-
-/** Something the seat reads that may come and go, such as agent-team's Remote. */
-export interface Observed<T> {
-  subscribe(listener: () => void): () => void
-  getSnapshot(): T
-}
 
 interface SeatProps {
   sessionId: string

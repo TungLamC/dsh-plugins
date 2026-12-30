@@ -6,7 +6,7 @@
 
 ## 使用
 
-新建会话时在新会话页的模式按钮里选 **Claude Code**、**Codex** 或 **Antigravity**。菜单按引擎分成 dsh 自己的模式和本地 harness 两组。选另一种引擎的模式会开一个以这个模式创建的新会话（悬停在这一项上有提示），dsh 自己的几个模式之间原地切换。第一轮开始后不能再切换。Antigravity 和另外两个的不同之处集中写在下面的"Antigravity"一节。
+新建会话时在新会话页的模式按钮里选 **Claude Code**、**Codex** 或 **Antigravity**。菜单按引擎分成 dsh 自己的模式和本地 harness 两组。选另一种引擎的模式会开一个以这个模式创建的新会话（悬停在这一项上有提示），dsh 自己的几个模式之间原地切换。第一轮开始后不能再切换。dsh 自己的模式列哪些、叫什么，和 dsh 的模式选择器一致：智能体模式总在；聊天模式和传统模式在 dsh 的「设置 → 会话模式」里打开后才列出（聊天模式是默认模式时也列）。会话正在用的模式没列在菜单里时，按钮上仍显示它的名字。Antigravity 和另外两个的不同之处集中写在下面的"Antigravity"一节。
 
 - **模型与推理等级**：composer 右侧的模型按钮，直接显示会话实际使用的模型和推理等级，没有"默认"选项。
   - 菜单分两栏：左栏是可搜索的模型列表，右栏是当前模型支持的推理等级。点模型立即生效，菜单不关，右栏换成新模型的等级，可以接着选；点等级生效后关闭。模型没有推理等级时，点了就关。
@@ -276,7 +276,7 @@ pnpm build         # 类型检查并重新生成 lib/（仓库根目录的 scrip
 pnpm test          # 库级测试：Fake harness + 安装版 dsh agent-loop / token-meter / tool-todo / native 工具注册表；Antigravity Adapter 对接用 ACP SDK 搭的假 agent
 ```
 
-本插件在 dsh 0.4.0-rc.1 上构建和测试，也只支持从这个版本起的 dsh；dsh 的开发依赖来自 `pnpm-workspace.yaml` 的 catalog。改完源码先构建，再把 `lib/` 和源码一起提交。
+本插件在 dsh 0.4.1-alpha.1 上构建和测试，也只支持从这个版本起的 dsh；dsh 的开发依赖来自 `pnpm-workspace.yaml` 的 catalog。改完源码先构建，再把 `lib/` 和源码一起提交。
 
 ## 已知限制
 

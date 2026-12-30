@@ -9,7 +9,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberError } from '@deepseek-ai/cordis'
 import Agents, { type AgentHandle } from '@deepseek-ai/dsh-agent'
 import Llm, { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
@@ -292,4 +292,42 @@ test('unloading the loop cancels a native start that waits for its writer', asyn
   slow.release()
   await settle(20)
   assert.equal(slow.seen.closed, 1)
+})
+
+test('an owner that unloads while its native agent starts gets no agent, and the data it handed over is closed', async () => {
+  const w = await factory()
+  const data = await w.ctx.sessionData.create(newId(), { cwd: process.cwd(), agentPreset: 'codex-native' })
+  let closed = 0
+  const close = data.close.bind(data)
+  data.close = async () => {
+    closed++
+    await close()
+  }
+  let owned!: Context
+  const owner = w.ctx.plugin({ inject: ['agents'], apply: (ctx: Context) => void (owned = ctx) })
+  await owner
+  const refused = assert.rejects(owned.agents.createFromData(data), (error) => FiberError.is(error) && error.code === 'NOT_LIVE')
+  await owner.dispose()
+  await refused
+  assert.equal(closed, 1)
+})
+
+test('a preset switch that reaches the loop as it unloads is left to the teardown', async () => {
+  const w = await factory()
+  const created = await w.ctx.agents.create({ sessionId: newId(), meta: NATIVE })
+  await settle()
+  // The session now wants dsh's loop, so the factory would replace its agent.
+  w.ctx.provide('agentPresets', { presetForSession: () => 'ptc' } as never)
+  const failures: unknown[] = []
+  const onFailure = (error: unknown) => failures.push(error)
+  process.on('unhandledRejection', onFailure)
+  try {
+    created.agent.session.append('agent-preset/selected', { agentPreset: 'ptc' })
+    await w.loop.dispose()
+    await settle(20)
+  } finally {
+    process.off('unhandledRejection', onFailure)
+  }
+  assert.deepEqual(failures, [])
+  assert.equal(w.ctx.agents.get(created.agent.id), undefined)
 })

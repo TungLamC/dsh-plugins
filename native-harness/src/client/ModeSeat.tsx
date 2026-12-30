@@ -90,7 +90,8 @@ export function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainI
   }, [modes, sessionId, blank])
 
   const current = state.staged ?? listed ?? state.fallback
-  const chosen = state.options.find((option) => option.id === current)
+  // The session may run a mode the menu does not offer; with no session and no default there is none to name.
+  const chosen = current === '' ? undefined : modes.display(current)
   // dsh's loop first, then the harnesses, each in roster order.
   const groups = useMemo(
     () =>
@@ -173,7 +174,7 @@ export function ModeSeat({ sessionId, useSession, useSessions, useSessionRetainI
         <span className="nh-brand nh-mode-trigger-icon">
           <ModeIcon option={chosen} />
         </span>
-        <span className="nh-mode-trigger-label">{chosen?.name ?? current}</span>
+        <span className="nh-mode-trigger-label">{chosen?.name ?? t('modeChoose')}</span>
         {busy ? (
           <StateDot state="ongoing" />
         ) : (

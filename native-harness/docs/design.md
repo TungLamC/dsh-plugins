@@ -228,15 +228,16 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ### 3.7 Agent 层（配置开关 `agentLayer`，默认开）
 
-原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；关掉时仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.4.0-rc.1。
+原生 harness 改在 dsh 的 `Agent` 层接入（TungLamC/dotfiles#74）。`agentLayer` 打开时原生预设的会话由 NativeAgent 驱动；关掉时仍走 3.1、3.2 的隐藏 provider。基线 dsh 0.4.1-alpha.1。
 
-- **NativeAwareLoop**（`src/host/loop.ts`，入口 `dsh-native-harness/loop`）：继承 dsh 的 `AgentLoop`，仍以 `agentLoop` 提供服务，工厂槽和 `inbox`、`modelSelection` 两个投影由父类注册。profile patch 停用 `agent-loop`，插入 `native-agent-loop`；没有驱动接入（开关关闭）时它就是 dsh 的循环。
+- **NativeAwareLoop**（`src/host/loop.ts`，入口 `dsh-native-harness/loop`）：继承 dsh 的 `AgentLoop`，仍以 `agentLoop` 提供服务，工厂槽和 `inbox`、`admitting`、`modelSelection` 三个投影由父类注册。profile patch 停用 `agent-loop`，插入 `native-agent-loop`；没有驱动接入（开关关闭）时它就是 dsh 的循环。
   - 工厂：循环建 Agent 的方法是私有的，循环在自己的 `[Service.init]` 里把私有字段 `factory`（dsh 0.4.0 起是只有 `start(ownerCtx, request)` 的普通对象，`request.kind` 是 `create`、`data` 或 `resume`）交给 `ctx.agents.setFactory`，没有公开的入口换掉它。NativeAwareLoop 在调父类的 `[Service.init]` 之前把这个字段换成自己的工厂（`routeFactory`）：也是普通对象，按预设分流，原生预设走下面的原生一支，别的转给取出来的循环工厂，两支建好的句柄都交给预设切换的跟踪（见最后一条）。这是插件唯一碰 dsh-agent-loop 内部的地方。字段不在、或不是带 `start` 函数的对象（上游改了内部实现）时，`native-agent-loop` 启动失败，错误里写明依赖的字段和现在的形状；这时没有循环注册工厂，dsh 建不了会话，不会悄悄让所有会话都跑在 dsh 的循环上。把 profile 里的 `agent-loop` 重新打开、停用 `native-agent-loop` 可以先用 dsh 自己的循环，原生预设退回隐藏 provider。
   - 预设是原生的走原生一支，照循环的工厂生命周期写：经 `ctx.sessionData` 新建或打开会话数据（数据持有写句柄；新建时存 seed，打开时给崩溃留下的未闭合轮次补 `interrupted` 收尾）、用数据构造 Session、`data.flush()` 存下还没落盘的部分、`sessions.enter`/`announce`、恢复中断时认领的输入、`setup` 与 `commit()`、`agents.enter`/`announce`、失败回滚、按序销毁。这一支只用公开导出。
   - 取消：判断预设时的只读打开、新建或打开会话数据，都带上合并的信号（调用方取消、owner 销毁、循环卸载），数据服务据此停止等待，并关掉迟到的写句柄。启动失败时插件关掉自己拿到的数据，关闭失败只记日志，抛出的仍是启动的错误。循环卸载时等进行中的原生启动结束。
   - `data` 请求带的是别人建好的会话数据（dsh 的会话控制器和子智能体分叉、导入时走这里），所有权一进工厂就归工厂，预设从数据的会话头和第一轮之前的 `agent-preset/selected` 读。
   - `resume` 请求只有会话 id：先开只读句柄，读到第一条 `turn/start` 为止，取最后一条 `agent-preset/selected`（没有就用会话头）判断走哪一支。
   - 分叉：dsh 0.2.3 的普通分叉不在会话头写 `parentSession`，0.2.3-alpha.4 起会话控制器分叉时也不再告诉工厂父会话是谁，所以原生会话的分叉点按继承到的消息找（3.3），不靠父会话。子智能体的分叉在会话头写 `parentSession`。dsh 0.4.0 之前工厂还能拿到子智能体分叉的父会话，插件把它记进存储的 `forkedFrom`；现在不再写，只读旧记录，给没记消息 id 的旧检查点用。
+  - 循环卸载时才到的预设切换不处理，Agent 由卸载流程销毁：fiber 不在 live 状态时不能再注册监听器。
   - 一个 Agent 建好后种类不变。空白会话被就地换到另一种引擎的预设时（dsh 不带预设地复用空白会话会这样做，页面上由 4 的 keep-mode 拦住；别的插件直接调 `agentPresets.select` 也会），工厂监听 `agent-preset/selected`，销毁句柄，调 `sessionController.resolveAgent(id)` 按新预设恢复，待处理的输入跟过去。页面上被销毁的会话实例一直标着已删除，只能刷新。
 - **组合根**：开关打开时把驱动（`harnessOf`、NativeAgent 的依赖、当前模型、分叉）接到 loop 上。Route 不再管 NativeAgent；dsh 循环的 Agent 建好时如果停在隐藏 provider（旧路径写过的会话），恢复原来的模型选择。模型选择 RPC 成功后通知 NativeAgent 写 `model/selection`；审批和提问面板等 NativeAgent 把之前的事件写完再弹，卡片顺序和旧路径一致。
 
@@ -247,7 +248,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
   - `request/context` 在学到上下文窗口时写；重试卡片照 3.1 的 `llm/retry`、`llm/retry-started`，位置是 Transcript 自己的步骤。
   - 调用和重试之前，provider 或模型变了就写 `request/header`（隐藏 provider 加原生模型），dsh 0.2.3 读日志时要求重试对得上它。
   - 会话的 surface 还空着时，第一个 `step/start` 之后先写一条空的 `system/message`，和 dsh 循环第一次组装时一样占住系统头。之后的 `system/message` 都要有这个头，所以开关切回旧路径时 dsh 循环能接着写这个会话。
-- **NativeInbox**（`inbox.ts`）：内存里两个队列，每次变更写一条 `agent/inbox/spliced`，格式和 dsh 循环一致，所以循环注册的 `inbox` 投影和对话界面照常折叠。没有结局的删除是认领，`canceled` 是丢弃；认领写在被认领消息的 `user/message` 之前。
+- **NativeInbox**（`inbox.ts`）：内存里两个队列，每次变更写一条 `agent/inbox/spliced`，格式和 dsh 循环一致，所以循环注册的 `inbox`、`admitting` 投影和对话界面照常折叠。没有结局的删除是认领，`canceled` 是丢弃；认领写在被认领消息的 `user/message` 之前。
 - **NativeAgent**（`index.ts`）：实现 `@deepseek-ai/dsh-agent` 的 `Agent`。一个泵按顺序读 `NativeSession.events` 交给 Transcript，写入串行执行。
   - dsh 输入开的轮次：`turn/start`、认领（next-step 里没转发过的加 next-turn 队首）、`agent/pre-step`、`step/start`、`user/message`，然后发给原生（原生轮次在跑时用 `steer`）。只有提示类消息时不碰原生，直接收尾。发给原生之前，宿主先处理自己负责的部分（`ownInput`）：`/native` 消息由宿主回答，定时任务先执行开头的 `/native` 行、只发任务内容，见 3.8。
   - 原生自己开始的轮次（后台任务结束、停止后续跑的插话）直接写 `turn/start`，认领 `turn-start.inputIds` 里还在 inbox 的消息，没有就不写用户消息，也没有触发卡片。
@@ -347,7 +348,10 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 
 ## 4. Client
 
-- **ModeSeat**（`ModeSeat.tsx`、`modes.ts`、`mode.css`）：用 priority −10 替换新会话页的预设选择器（single slot `conversation.hero.agentPreset`）。按钮显示运行这个模式的引擎：dsh 自己的模式用 dsh 标志，原生模式用品牌图标。菜单分「DeepSeek Harness」和「本地 harness」两组，每项是图标块、名称和说明（最多两行）；内置预设的名称和说明用 dsh 自己的文案，PTC、Minimal 跟着开发者工具开关显示；原生预设的说明用插件自己的一行文案（`modeDescription*`），不用预设配置里只有英文的长说明。上下键移动，Enter 选择，Esc 关闭。
+- **ModeSeat**（`ModeSeat.tsx`、`modes.ts`、`mode.css`）：用 priority −10 替换新会话页的预设选择器（single slot `conversation.hero.agentPreset`）。按钮显示运行这个模式的引擎：dsh 自己的模式用 dsh 标志，原生模式用品牌图标。菜单分「DeepSeek Harness」和「本地 harness」两组，每项是图标块、名称和说明（最多两行）；内置预设的名称和说明用 dsh 自己的文案；原生预设的说明用插件自己的一行文案（`modeDescription*`），不用预设配置里只有英文的长说明。上下键移动，Enter 选择，Esc 关闭。
+  - 列哪些模式和 dsh 自己的选择器一致（dsh 0.4.1 起）：`agentPresets/list` 的 `presets` 已经去掉隐藏的预设和开关关着的传统模式，插件只再去掉加载失败的。聊天模式例外，Host 总是列出它，页面在它是默认模式，或 `ui-agent-preset` 设置的 `chatEnabled` 为 `true` 时才显示；`configForms` 是可选服务，用 `ctx.inject` 等它。Host 没有标出默认模式时按钮显示「选择模式」，不拿第一项冒充。暂存的选择在它的模式被关掉时作废。
+  - 按钮上的名字经 `Modes.display` 查，不只查菜单：会话记着的模式可能不在菜单里，这时用 roster 的 `unavailable`（按记录的 id 查，`cordis` 查到的是传统模式），再查不到就按 id 显示。文案键用 dsh 公开的 `BuiltInPresetCopyKey` 类型，dsh 删了键时类型检查会报错。
+  - dsh 升级时核对：roster 的形状（`AgentPresetRoster`），`ui-agent-preset` 的 `visibleModes`（聊天模式的显示条件）和设置项名字。
   - 滚动的是菜单里的列表，不是 MenuSurface 本身：MenuSurface 的底色和模糊画在一个只盖住外壳首屏的层上，外壳自己滚动时这层会跟着滚走，底部露出没有底色的一截。分组标题吸顶，靠 `observeStickyMenuGroups` 画底色。
   - 同一种引擎的模式（dsh 的几个模式之间）调 `agentPresets.select` 原地切。选另一种引擎的模式调 `uiWorkspace.startSession(undefined, { agentPreset })`，开出的会话一创建就是那个模式（dsh 前端只复用同预设的空会话）；菜单里不另加标记，只在这一项的悬停提示里说明会开新会话。还没有会话时先暂存，会话出现后再应用。
   - 空白会话仍被原地换了引擎时（keep-mode 拦不到的途径），工厂只能销毁重建（3.7）。按钮下面这时浮出提示和刷新按钮，刷新后会话可用。
@@ -381,7 +385,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - `tests/route.test.ts`：创建即路由且不带推理等级、空白会话切入原生预设立即路由、切出恢复原选择、再切入、换到另一个 harness 预设不带走模型、切出后发消息走普通模型、内存没有原选择时退回创建时的模型、`/model`（含轮次中途）被改回、活会话与冷会话换模型、存储模型从下一步生效、兜底失败不发给别的模型。测试组合的 `harnessOf` 跟随可切换的预设。
 - `tests/runtime.test.ts`：原生会话在 `cwd` 依赖给出的目录打开（而不是会话头的项目目录），存储记下最近一次打开的目录；分叉按继承到的回答的消息 id 找检查点（记它的会话和分叉无关也找得到）、没有会话记过这条回答时是新上下文并带提示、回答之后还有对话事件时不分叉、别的 harness 的回答不分叉；旧检查点没有消息 id 时按旧记录里的 `forkedFrom` 分叉；提交轮次时检查点带上消息 id。
 - `tests/store.test.ts`：存储域上的会话存储按消息 id 跨会话找检查点，没记 id 的旧检查点不参与。
-- `tests/loop.test.ts`：工厂（NativeAwareLoop）接安装版 dsh 和 dsh 的 JSONL 持久化后端，会话真的落盘再读回。原生预设的会话新建、跑一轮、销毁、恢复后接着跑，读回的日志通过 dsh 的校验且没有重复事件；照 dsh 分叉会话的做法（数据分叉后交给 `createFromData`）得到的子会话跑在 NativeAgent 上，原生会话从父会话那一轮的切点分叉；分叉的分叉从真正跑过那一轮的会话分叉；继承的轮次没有切点时是新上下文并带提示；别的预设的数据仍交给 dsh 的循环；等写句柄时调用方取消或循环卸载，启动马上以取消的原因失败，迟到的写句柄被关掉，同一个会话之后还能恢复；dsh-agent-loop 的 `factory` 字段不在或没有 `start`（比如 dsh 0.4.0 之前的形状）时，循环启动失败并写明原因，也没有工厂顶上。组合里先挂 `sessionData` 的提供方再挂 dsh-session-projection（0.3.0 起它注入 `sessionData`，挂反了它和后面依赖它的服务会晚一拍才起来）。
+- `tests/loop.test.ts`：工厂（NativeAwareLoop）接安装版 dsh 和 dsh 的 JSONL 持久化后端，会话真的落盘再读回。原生预设的会话新建、跑一轮、销毁、恢复后接着跑，读回的日志通过 dsh 的校验且没有重复事件；照 dsh 分叉会话的做法（数据分叉后交给 `createFromData`）得到的子会话跑在 NativeAgent 上，原生会话从父会话那一轮的切点分叉；分叉的分叉从真正跑过那一轮的会话分叉；继承的轮次没有切点时是新上下文并带提示；别的预设的数据仍交给 dsh 的循环；等写句柄时调用方取消或循环卸载，启动马上以取消的原因失败，迟到的写句柄被关掉，同一个会话之后还能恢复；dsh-agent-loop 的 `factory` 字段不在或没有 `start`（比如 dsh 0.4.0 之前的形状）时，循环启动失败并写明原因，也没有工厂顶上；启动途中 owner 卸载时以 `NOT_LIVE` 失败，并关掉交来的数据；循环卸载时才到的预设切换不留下未处理的错误。组合里先挂 `sessionData` 的提供方再挂 dsh-session-projection（0.3.0 起它注入 `sessionData`，挂反了它和后面依赖它的服务会晚一拍才起来）。
 - `tests/endpoints.test.ts`：端点配置的默认值与校验（id 格式、重复 id、默认端点不存在）、生效端点的回退顺序、端点环境替换宿主的上游变量，`$NAME` 只在凭据存储、只在环境变量、两处都有（存储优先）、两处都没有（报错指出变量）时各自的结果（解析函数用替身）；用记录启动环境的假 `claude` 验证：解析期间的两条消息只启动一个进程，用的是存储里的值，期间切换端点就在新端点上启动，缺变量或会话已关闭时不启动进程；没配端点时：三个 `NATIVE_HARNESS_ANTHROPIC_*` 都没有就保留宿主的 `ANTHROPIC_*`，有 URL 和 token 时替换宿主的上游（宿主的 key 不留），只有 key 时只写 key，只有 URL 时报错指出缺的变量，有端点时不读这三个变量；假 `claude` 验证每个进程按启动时存储里的值启动，只有 URL 时不启动进程，目录进程也用这三个变量；切换提示显示在对话里且端点写进存储。
 - 真实 CLI 烟测（端点）：在网关 A 上跑一轮（宿主的 `ANTHROPIC_*` 已清掉），空闲时切到网关 B 返回 `applied` 并释放进程，下一条消息在网关 B 上启动，先出"已切换到网关 B"再出 `endpoint` 事件，请求到达 网关 B（当时额度用完，返回 429）。
 - `tests/terminal.test.ts`：终端会话列表排除 dsh 自己的会话、标题回退顺序、上限 30、开着的标记；按 id 查找；进程登记只认进程还在的条目，坏文件和非 json 文件跳过；`startOptions` 的四种组合；直接续接与副本的 origin 和提示、副本报出 id 后改为 resume、第一次 committed 清掉接管；换一个、取消、已有自己会话时拒绝、会话已打开时拒绝。
@@ -406,6 +410,7 @@ dsh 0.2.2 在准备每个 step 之前，就从会话的模型选择定死 provid
 - 真实 CLI 烟测（不重启切到跳过权限检查，Claude Code 2.1.328，Agent SDK 0.3.303）：直接调 SDK，带 `allowDangerouslySkipPermissions`、`default` 模式下 Bash 仍走 `canUseTool`，拒绝后命令没有执行，随后 `setPermissionMode('bypassPermissions')` 成功；不带时同一个调用报 `session was not launched with --dangerously-skip-permissions`；`plan` 模式带不带表现一样。用 `unshare -r` 以 root 启动 CLI：`default` 模式不带参数正常回复，带上就报 `cannot be used with root/sudo privileges` 退出，再加 `IS_SANDBOX=1` 正常。用构建后的 Adapter：`default` 模式下一轮 `touch` 被审批拒绝、文件没建；`apply` 切到 `bypassPermissions` 返回 `applied`；下一轮同样的命令不再审批，文件建出来了。
 - 真实 CLI 烟测（临时工作区）：两个 harness 各跑过读文件、审批写文件 + 关闭进程后 resume、运行中取消再发送、插话后停止（Codex 重发被丢弃的插话，Claude 由 CLI 自己续跑）；Claude 开启任务工具后的任务清单；`claude --resume`、`codex resume` 在 TUI 里打开 dsh 的会话。
 - 临时 `DSH_HOME` 的浏览器验收（Agent 层，`agentLayer` 打开，dsh 0.2.3-alpha.3，TungLamC/dotfiles#76）：Claude Code 跑过新会话、一轮多步骤、终端和 diff 卡片、工作区变更卡片、原生自发的轮次、审批允许与拒绝、提问卡片、计划审阅、插话、排队、停止后再发、带图消息、分叉继承上下文、重启后恢复；Codex 跑过一步两个工具、审批、拒绝、插话、停止后再发。旧路径写的会话在新路径上继续，轮次编号连贯；新路径写的会话切回旧路径继续再切回来，上下文都在，每次都用 `assertReleasedV4Relationships` 校验落盘的日志。模式选择器：同引擎原地切，跨引擎开新会话后马上发消息，dsh「新会话」复用另一种引擎的空会话时出现刷新提示，刷新后可以对话。
+- `tests/modes.test.ts`：模式菜单对各种 roster 的反应：名称和说明与 dsh 的 `presetDisplayText` 一致；智能体模式列出，隐藏的和关着的传统模式不列，加载失败的不列；聊天模式的显示条件，设置服务晚到也生效；不在菜单里的模式（含 `cordis`）的名字；没有默认模式；模式被关掉时暂存的选择作废；切换被拒（`agent-preset/locked`）时给出原因。
 - `tests/keep-mode.test.ts`：复用空白会话又没带预设时带上它记着的预设；带了预设的不动；记着的预设已经不存在时按原样再调一次；别的失败原样抛出、不重试；还原后服务拿回自己的 `create`，类实例上不留下自己的属性。
 - 临时 `DSH_HOME` 的浏览器验收（keep-mode，`agentLayer` 打开，没有发过消息，TungLamC/dotfiles#104）：在一个工作区里用模式按钮开出 Claude Code 空白会话，离开，再分别经工作区选择器、「新会话」按钮、侧栏的新建会话回来。不带 keep-mode 时（单机 0.2.3-alpha.3）第一步就被标成已删除、输入框禁用；带上之后三个入口拿到的都仍是 Claude Code 空白会话，输入框可编辑。跑过单机 0.2.3-alpha.3（不装 multi-host），以及经 multi-host 的远端工作区（远端 0.2.3-alpha.3，页面所在的一端分别是 0.2.3-alpha.3、0.2.3-alpha.2、0.2.2-rc.5）。
 - 临时 `DSH_HOME` 的浏览器验收：预设、composer 两个按钮（默认值、无"默认"项、权限名称）、`/` 分组、工具卡片、用量控件、第一轮即有上下文环、原生会话按钮与面板、计划待审卡片与获批后的模式同步、普通会话不受影响。

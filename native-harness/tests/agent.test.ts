@@ -166,6 +166,10 @@ test('the inbox writes follow dsh’s loop, so its inbox projection agrees', asy
     await w.idle()
     assert.deepEqual(w.agent.inbox.nextTurn, [])
     assert.deepEqual(view()['next-turn'], [])
+    // Both were admitted and then shown; nothing is left for the page to draw as still on its way in.
+    const { admitting, settled } = w.ctx.sessionProjections.getProjections(w.agent.session, ['admitting']).values.admitting!
+    assert.deepEqual(admitting, [])
+    assert.deepEqual(settled.map((entry) => entry.outcome), ['committed', 'committed'])
     assert.deepEqual(texts(w.events), ['one', 're: second'])
     assert.deepEqual(shape(w.events).filter((line) => line.startsWith('turn/')), ['turn/start 1', 'turn/end 1 completed', 'turn/start 2', 'turn/end 2 completed'])
   } finally {
